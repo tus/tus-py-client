@@ -1,3 +1,9 @@
+### 1.3.0 / 2026-12-31
+
+- With `store_url=True`, recognise a file by its path, the time of its last change and the server too, not only by its size and first 64 KB. Before, a different file with the same size and the same start was reported as uploaded, but it was never sent. The same happened if one storage was used for two servers.
+
+After updating, uploads that were not finished start again once. A file that was moved, copied or changed also starts again. To keep the old way, pass `fingerprinter=tusclient.fingerprint.fingerprint.Fingerprint()`. Nothing changes if you use your own fingerprinter.
+
 ### 1.2.1 / 2026-12-31
 
 - Fix subclasses of `Uploader` that override the internal `_do_request()`, such as in version 2.1.0 of the Transloadit Python SDK. With 1.2.0, they sent the same chunk again and again.

@@ -5,11 +5,18 @@ using the hashlib to generate an md5 hash based on the file content
 from typing import IO
 import hashlib
 import os
+from urllib.parse import urlsplit
 
 from . import interface
 
 
 class Fingerprint(interface.Fingerprint):
+    """
+    Recognises a file by its size and its first 64 KB, no matter where it is.
+
+    Different files with the same size and the same start are mixed up.
+    """
+
     BLOCK_SIZE = 65536
 
     def get_fingerprint(self, fs: IO):
@@ -35,3 +42,40 @@ class Fingerprint(interface.Fingerprint):
         except AttributeError:
             # in case the content is already binary, this failure would happen.
             return data
+
+
+class UploadFingerprint(Fingerprint):
+    """
+    Recognises an upload by the server, and by the size and start of the file.
+    For a file on disk, also by its path and the time of its last change.
+
+    :Constructor Args:
+        - endpoint (str): The url of the tus server.
+    """
+
+    def __init__(self, endpoint: str = ""):
+        self._endpoint = endpoint
+
+    def get_fingerprint(self, fs: IO):
+        # Do this first, because it can write buffered changes to the file.
+        content = super().get_fingerprint(fs)
+        # Not the credentials, because a new password is still the same server.
+        parts = urlsplit(str(self._endpoint or ""))
+        host = parts.netloc.rpartition("@")[2]
+        details = [parts._replace(netloc=host).geturl()] + self._get_file_details(fs)
+        digest = hashlib.md5("\0".join(details).encode("utf-8", "surrogatepass"))
+        return "{}--upload:{}".format(content, digest.hexdigest())
+
+    def _get_file_details(self, fs: IO):
+        try:
+            # Do this first, because it fails if there is no name, and fileno()
+            # moves a SpooledTemporaryFile to the disk.
+            path = os.path.realpath(os.fsdecode(fs.name))
+            info = os.stat(path)
+            # The name can be a label like "<stdin>", or the path of another file
+            # if the working directory was changed.
+            if os.path.samestat(info, os.fstat(fs.fileno())):
+                return [path, str(info.st_mtime_ns)]
+        except Exception:  # Streams can raise anything if they are not a file.
+            pass
+        return []

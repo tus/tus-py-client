@@ -12,6 +12,7 @@ from parametrize import parametrize
 import pytest
 
 from tusclient import client, exceptions
+from tusclient.fingerprint.fingerprint import Fingerprint
 from tusclient.storage import filestorage
 from tests import mixin
 
@@ -89,7 +90,8 @@ class UploaderTest(mixin.Mixin):
                       adding_headers={"upload-offset": "10"})
         storage_path = '{}/storage_file'.format(os.path.dirname(os.path.abspath(__file__)))
         resumable_uploader = self.client.uploader(
-            file_path=filename, store_url=True, url_storage=filestorage.FileStorage(storage_path)
+            file_path=filename, store_url=True, url_storage=filestorage.FileStorage(storage_path),
+            fingerprinter=Fingerprint(),
         )
         self.assertEqual(resumable_uploader.url, "http://tusd.tusdemo.net/files/foo_bar")
         self.assertEqual(resumable_uploader.offset, 10)
