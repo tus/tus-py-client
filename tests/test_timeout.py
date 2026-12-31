@@ -29,6 +29,7 @@ def server(silent, reads=True, delay=0):
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
     listener.bind(("127.0.0.1", 0))
     listener.listen(5)
+    listener.settimeout(0.05)
     url = "http://127.0.0.1:{}/files/".format(listener.getsockname()[1])
     stopped = threading.Event()
 
@@ -56,18 +57,21 @@ def server(silent, reads=True, delay=0):
             connection.sendall(answer.format(url, length).encode())
 
     def accept():
-        while True:
+        while not stopped.is_set():
             try:
                 connection = listener.accept()[0]
-            except OSError:
-                return
+            except socket.timeout:
+                continue
+            connection.setblocking(True)
             threading.Thread(target=handle, args=(connection,), daemon=True).start()
 
-    threading.Thread(target=accept, daemon=True).start()
+    thread = threading.Thread(target=accept, daemon=True)
+    thread.start()
     try:
         yield url
     finally:
         stopped.set()
+        thread.join()
         listener.close()
 
 

@@ -52,6 +52,8 @@ class Uploader(BaseUploader):
             retried if `retries` is set. This does not limit how long an upload takes. It must be longer than the
             server needs to answer after it received a chunk, and than the connection needs to send a few MB, because
             the system buffers data. Without it, requests wait forever, unless the session has its own timeout.
+            With a timeout, the body of a PATCH request is a file object instead of bytes. Hooks and authentication
+            handlers of the session that read or send the body again must rewind it.
     """
 
     def __init__(
