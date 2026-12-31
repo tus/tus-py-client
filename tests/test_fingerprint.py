@@ -2,6 +2,7 @@ import io
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from parametrize import parametrize
 
@@ -94,3 +95,34 @@ class UploadFingerprintTest(unittest.TestCase):
                 fingerprinter.get_fingerprint(f),
                 fingerprinter.get_fingerprint(io.BytesIO(b"a" * 70000)),
             )
+
+    def test_streams_that_are_no_file(self):
+        class Stream(io.BytesIO):
+            name = None
+            fileno = mock.Mock(side_effect=NotImplementedError)
+
+        fingerprinter = fingerprint.UploadFingerprint("https://example.com/files/")
+        expected = fingerprinter.get_fingerprint(io.BytesIO(b"a"))
+        stream = Stream(b"a")
+        self.assertEqual(fingerprinter.get_fingerprint(stream), expected)
+        stream.fileno.assert_not_called()
+
+        for name in ("", "<stdin>", self.path):
+            stream.name = name
+            stream.seek(0)
+            self.assertEqual(fingerprinter.get_fingerprint(stream), expected)
+
+    def test_name_of_another_file(self):
+        self.write(self.path + "2", b"a" * 70000, 1)
+        fingerprinter = fingerprint.UploadFingerprint("https://example.com/files/")
+        with open(self.path, "rb") as f:
+            stream = mock.Mock(wraps=f)
+            stream.name = self.path + "2"
+            self.assertEqual(
+                fingerprinter.get_fingerprint(stream),
+                fingerprinter.get_fingerprint(io.BytesIO(b"a" * 70000)),
+            )
+
+    def test_unusual_endpoints(self):
+        for endpoint in (None, b"https://example.com/files/"):
+            self.assertEqual(self.get(self.path, endpoint), self.get(self.path, endpoint))

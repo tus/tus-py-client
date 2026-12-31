@@ -196,9 +196,9 @@ class BaseUploader:
         self.metadata_encoding = metadata_encoding
         self.store_url = store_url
         self.url_storage = url_storage
-        self.fingerprinter = fingerprinter or fingerprint.UploadFingerprint(
-            client.url if client else ""
-        )
+        if fingerprinter is None:
+            fingerprinter = fingerprint.UploadFingerprint(client.url if client else "")
+        self.fingerprinter = fingerprinter
         self.offset = 0
         self.url = None
         self.__init_url_and_offset(url)
