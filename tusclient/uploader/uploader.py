@@ -98,6 +98,7 @@ class Uploader(BaseUploader):
         """
         Upload chunk of file.
         """
+        self._check_not_terminated()
         self._retried = 0
 
         # Ensure that we have a URL, as this is behavior we allowed previously.
@@ -115,6 +116,39 @@ class Uploader(BaseUploader):
         if self.upload_length_deferred and self.request.stream_eof:
             # The server may have stored only a part of the last chunk.
             self._set_final_length(self.request.upload_length)
+
+    def terminate(self):
+        """
+        Delete the upload from the server, whether it is finished or not.
+
+        If this returns, the upload is gone, and its URL is removed from the URL storage.
+        If this raises an error, the upload may still exist, and you can call this again.
+        Redirects are not followed. Failed requests are retried if `retries` is set.
+
+        This uploader cannot upload anymore after this is called, even if it fails. Create a
+        new one to upload the file again.
+
+        The server must support the `termination` extension. Do not call this while the
+        upload or another call of this is still running.
+
+        :Raises:
+            - TusCommunicationError: The server did not confirm that the upload is gone.
+            - ValueError: There is no upload URL, because no upload was created, or its
+                creation failed.
+        """
+        # Even if this fails, the server may still delete the upload later.
+        self._terminated = True
+        retries = self.retries
+        while True:
+            try:
+                self._delete_upload(self.get_headers())
+                break
+            except TusCommunicationError:
+                if retries <= 0:
+                    raise
+            retries -= 1
+            time.sleep(self.retry_delay)
+        self._forget_url()
 
     @catch_requests_error
     def create_url(self):
@@ -221,6 +255,7 @@ class AsyncUploader(BaseUploader):
         """
         Upload chunk of file.
         """
+        self._check_not_terminated()
         self._retried = 0
 
         # Ensure that we have a URL, as this is behavior we allowed previously.
@@ -238,6 +273,30 @@ class AsyncUploader(BaseUploader):
         if self.upload_length_deferred and self.request.stream_eof:
             # The server may have stored only a part of the last chunk.
             self._set_final_length(self.request.upload_length)
+
+    async def terminate(self):
+        """
+        Delete the upload from the server, like `Uploader.terminate`.
+
+        If you cancel this, for example with a timeout, the server may still delete the
+        upload later.
+        """
+        # Even if this fails, the server may still delete the upload later.
+        self._terminated = True
+        retries = self.retries
+        while True:
+            try:
+                # The request blocks, so it must not run on the event loop.
+                await asyncio.get_event_loop().run_in_executor(
+                    None, self._delete_upload, self.get_headers()
+                )
+                break
+            except TusCommunicationError:
+                if retries <= 0:
+                    raise
+            retries -= 1
+            await asyncio.sleep(self.retry_delay)
+        self._forget_url()
 
     async def create_url(self):
         """

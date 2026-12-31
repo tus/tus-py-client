@@ -143,6 +143,12 @@ class BaseUploader:
     # The URL of the last offset request, and the Upload-Length in its answer.
     _known_length = (None, None)  # type: Tuple[Optional[str], Optional[int]]
 
+    # If terminate() was called.
+    _terminated = False
+
+    # The key under which the URL is stored.
+    _storage_key = None  # type: Optional[str]
+
     # Without a timeout, do not pass None: the session may set its own.
     _requests_timeout = {}  # type: Dict[str, float]
 
@@ -294,6 +300,46 @@ class BaseUploader:
             self._set_final_length(int(length))
         return offset
 
+    @catch_requests_error
+    def _delete_upload(self, headers):
+        """Return only if the server confirms that the upload does not exist anymore."""
+        if not self.url:
+            raise ValueError("There is no upload URL to delete.")
+        resp = self.session.delete(
+            self.url,
+            headers=headers,
+            verify=self._requests_verify,
+            cert=self.client_cert,
+            stream=False,
+            # A redirect could lead to a different upload.
+            allow_redirects=False,
+            **self._requests_timeout
+        )
+        if resp.status_code == 204:
+            return
+        if resp.status_code in (404, 410):
+            # The upload is gone, or the server does not support DELETE requests.
+            try:
+                self._request_offset(headers)
+            except TusCommunicationError as error:
+                if error.status_code in (404, 410):
+                    return
+                raise
+        msg = "Attempt to delete upload fails with status {}".format(resp.status_code)
+        raise TusCommunicationError(msg, resp.status_code, resp.content)
+
+    def _forget_url(self):
+        # Another uploader may have stored a new URL for the same file.
+        key = self._storage_key
+        if key is not None and self.url_storage.get_item(key) == self.url:
+            self.url_storage.remove_item(key)
+
+    def _check_not_terminated(self):
+        if self._terminated:
+            raise TusUploadFailed(
+                "terminate() was called, create a new uploader to upload the file again"
+            )
+
     def _set_final_length(self, length: int):
         self.upload_length_deferred = False
         self.file_size = length
@@ -382,6 +428,7 @@ class BaseUploader:
         if self.store_url and self.url_storage:
             key = self._get_fingerprint()
             self.url_storage.set_item(key, url)
+            self._storage_key = key
 
     def _advance_offset(self):
         """
@@ -397,6 +444,7 @@ class BaseUploader:
             self.offset = offset
 
     def _limit_stop_at(self, stop_at: Optional[int]):
+        self._check_not_terminated()
         if self.file_size is None:
             return stop_at or None
         url, length = self._known_length
