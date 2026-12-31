@@ -75,13 +75,15 @@ class BaseTusRequest:
 
         A single read() may return less, for example of an unbuffered file.
         """
-        chunk = self.file.read(self._content_length)
-        while chunk and len(chunk) < self._content_length:
-            data = self.file.read(self._content_length - len(chunk))
+        parts = []
+        missing = self._content_length
+        while missing > 0:
+            data = self.file.read(missing)
             if not data:
                 break
-            chunk += data
-        return chunk
+            parts.append(data)
+            missing -= len(data)
+        return b"".join(parts)
 
     def add_checksum(self, chunk: bytes):
         if self._upload_checksum:
