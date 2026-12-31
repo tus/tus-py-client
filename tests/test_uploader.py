@@ -5,6 +5,7 @@ import tempfile
 from base64 import b64encode
 from unittest import mock
 
+import requests
 import responses
 from responses import matchers
 from parametrize import parametrize
@@ -346,3 +347,46 @@ class UploaderTest(mixin.Mixin):
         uploader.upload()
         self.assertEqual(uploader.offset, 5)
         self.assertEqual(uploader.stop_at, 5)
+
+    @responses.activate
+    def test_custom_session(self):
+        responses.post(self.client.url, headers={"location": self.url})
+        responses.patch(self.url, headers={"upload-offset": "5"})
+        responses.head(self.url, headers={"upload-offset": "5"})
+        session = requests.Session()
+        session.headers["x-session"] = "yes"
+        session.verify = "ca.pem"
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"), session=session
+        )
+        uploader.upload()
+        uploader.get_offset()
+
+        self.assertEqual(
+            [
+                (c.request.method, c.request.headers.get("x-session"),
+                 c.request.req_kwargs["verify"])
+                for c in responses.calls
+            ],
+            [(method, "yes", "ca.pem") for method in ("POST", "PATCH", "HEAD")],
+        )
+
+    @responses.activate
+    def test_custom_ca_bundle_of_uploader(self):
+        responses.post(self.client.url, headers={"location": self.url})
+        responses.patch(self.url, headers={"upload-offset": "5"})
+        session = requests.Session()
+        session.verify = "session.pem"
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"),
+            session=session,
+            verify_tls_cert="uploader.pem",
+        )
+        uploader.upload()
+
+        self.assertEqual(
+            [c.request.req_kwargs["verify"] for c in responses.calls],
+            ["uploader.pem", "uploader.pem"],
+        )

@@ -1,4 +1,4 @@
-from typing import Optional, IO, Dict, Tuple, TYPE_CHECKING, Union
+from typing import Any, Optional, IO, Dict, Tuple, TYPE_CHECKING, Union
 import os
 import re
 from base64 import b64encode
@@ -134,6 +134,9 @@ class BaseUploader:
         "sha512": _digest(hashlib.sha512),
     }
 
+    # The requests module has the same methods as a requests.Session.
+    session: Any = requests
+
     def __init__(
         self,
         file_path: Optional[str] = None,
@@ -239,6 +242,12 @@ class BaseUploader:
         """The client certificate used for the configured client"""
         return self.client.client_cert if self.client is not None else None
 
+    @property
+    def _requests_verify(self):
+        # With None instead of True, requests uses the setting of the session,
+        # which may be the path of a custom CA bundle.
+        return None if self.verify_tls_cert is True else self.verify_tls_cert
+
     def get_offset(self):
         """
         Return offset from tus server.
@@ -250,10 +259,10 @@ class BaseUploader:
 
     @catch_requests_error
     def _request_offset(self, headers):
-        resp = requests.head(
+        resp = self.session.head(
             self.url,
             headers=headers,
-            verify=self.verify_tls_cert,
+            verify=self._requests_verify,
             cert=self.client_cert,
             # Like for PATCH requests. This is not the default for HEAD.
             allow_redirects=True,

@@ -39,6 +39,20 @@ def _verify_upload(request: TusRequest, old_offset: int):
 
 
 class Uploader(BaseUploader):
+    """
+    Synchronous uploader. Takes the arguments of BaseUploader and:
+
+    :Constructor Args:
+        - session (Optional[requests.Session]):
+            Session used for all requests, for example with custom adapters,
+            hooks or authentication. The uploader does not close it.
+    """
+
+    def __init__(self, *args, session: Optional[requests.Session] = None, **kwargs):
+        if session is not None:
+            self.session = session
+        super().__init__(*args, **kwargs)
+
     def upload(self, stop_at: Optional[int] = None):
         """
         Perform file upload.
@@ -92,10 +106,10 @@ class Uploader(BaseUploader):
 
         Makes request to tus server to create a new upload url for the required file upload.
         """
-        resp = requests.post(
+        resp = self.session.post(
             self.client.url,
             headers=self.get_url_creation_headers(),
-            verify=self.verify_tls_cert,
+            verify=self._requests_verify,
             cert=self.client_cert,
         )
         url = resp.headers.get("location")

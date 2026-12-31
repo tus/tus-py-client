@@ -53,6 +53,8 @@ class BaseTusRequest:
         self.stream_eof = False
         self.upload_length = None
         self.verify_tls_cert = bool(uploader.verify_tls_cert)
+        self._session = uploader.session
+        self._requests_verify = uploader._requests_verify
         self.file = uploader.get_file_stream()
         self.file.seek(uploader.offset)
         self.client_cert = uploader.client_cert
@@ -110,11 +112,11 @@ class TusRequest(BaseTusRequest):
             if stream_eof and self._upload_length_deferred:
                 self.upload_length = self._offset + len(chunk)
                 headers["upload-length"] = str(self.upload_length)
-            resp = requests.patch(
+            resp = self._session.patch(
                 self._url,
                 data=chunk,
                 headers=headers,
-                verify=self.verify_tls_cert,
+                verify=self._requests_verify,
                 stream=True,
                 cert=self.client_cert
             )
