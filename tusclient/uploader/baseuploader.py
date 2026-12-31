@@ -143,6 +143,9 @@ class BaseUploader:
     # The URL of the last offset request, and the Upload-Length in its answer.
     _known_length = (None, None)  # type: Tuple[Optional[str], Optional[int]]
 
+    # Without a timeout, do not pass None: the session may set its own.
+    _requests_timeout = {}  # type: Dict[str, float]
+
     def __init__(
         self,
         file_path: Optional[str] = None,
@@ -274,6 +277,7 @@ class BaseUploader:
             cert=self.client_cert,
             # Like for PATCH requests. This is not the default for HEAD.
             allow_redirects=True,
+            **self._requests_timeout
         )
         offset = parse_offset(resp.headers)
         if offset is None or not 200 <= resp.status_code < 300:

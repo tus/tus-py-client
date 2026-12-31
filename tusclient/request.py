@@ -1,6 +1,7 @@
 from typing import Optional
 import base64
 import asyncio
+import io
 from functools import wraps
 
 import requests
@@ -54,6 +55,7 @@ class BaseTusRequest:
         self.upload_length = None
         self.verify_tls_cert = bool(uploader.verify_tls_cert)
         self._session = uploader.session
+        self._requests_timeout = uploader._requests_timeout
         self._requests_verify = uploader._requests_verify
         self.file = uploader.get_file_stream()
         self.file.seek(uploader.offset)
@@ -112,13 +114,19 @@ class TusRequest(BaseTusRequest):
             if stream_eof and self._upload_length_deferred:
                 self.upload_length = self._offset + len(chunk)
                 headers["upload-length"] = str(self.upload_length)
+            data = chunk
+            if chunk and self._requests_timeout:
+                # Bytes are sent by a single call, and the timeout limits its
+                # total duration. A file is sent in small blocks.
+                data = io.BytesIO(chunk)
             resp = self._session.patch(
                 self._url,
-                data=chunk,
+                data=data,
                 headers=headers,
                 verify=self._requests_verify,
                 stream=True,
-                cert=self.client_cert
+                cert=self.client_cert,
+                **self._requests_timeout
             )
             self.status_code = resp.status_code
             self.response_content = resp.content

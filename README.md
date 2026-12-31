@@ -61,6 +61,12 @@ uploader.upload(stop_at=1000)
 # Use your own requests session, e.g. for custom adapters or hooks.
 # This is not supported by async_uploader.
 uploader = my_client.uploader('path/to/file.ext', session=requests.Session())
+
+# Fail if the connection is silent for 5 minutes, instead of waiting forever.
+# This does not limit how long an upload takes, but it must be longer than your
+# server needs to answer after it received a chunk.
+# This is not supported by async_uploader.
+uploader = my_client.uploader('path/to/file.ext', timeout=300, retries=3)
 ```
 
 If the upload url is known and the client headers are not required, uploaders can also be used standalone.
