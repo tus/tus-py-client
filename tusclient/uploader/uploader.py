@@ -45,6 +45,8 @@ class Uploader(BaseUploader):
         - session (Optional[requests.Session]):
             Session used for all requests, for example with custom adapters,
             hooks or authentication. The uploader does not close it.
+            Its `verify` setting is used unless `verify_tls_cert` is False or
+            the path of a CA bundle.
     """
 
     def __init__(self, *args, session: Optional[requests.Session] = None, **kwargs):
@@ -110,6 +112,9 @@ class Uploader(BaseUploader):
             headers=self.get_url_creation_headers(),
             verify=self._requests_verify,
             cert=self.client_cert,
+            # Also read the response if the session has stream=True. Otherwise,
+            # it could block the connection for the next request.
+            stream=False,
         )
         url = resp.headers.get("location")
         if url is None:
