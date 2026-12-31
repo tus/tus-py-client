@@ -132,6 +132,11 @@ class AsyncUploader(BaseUploader):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
+    async def _get_offset_in_thread(self):
+        # get_offset() blocks, so it must not run on the event loop.
+        loop = asyncio.get_event_loop()
+        return await loop.run_in_executor(None, self.get_offset)
+
     async def upload(self, stop_at: Optional[int] = None):
         """
         Perform file upload.
@@ -167,7 +172,7 @@ class AsyncUploader(BaseUploader):
         elif self._offset_unknown:
             # The last request was interrupted, but the server may have stored
             # some of its data.
-            self.offset = self.get_offset()
+            self.offset = await self._get_offset_in_thread()
             self._offset_unknown = False
             if self.stop_at is not None and self.offset >= self.stop_at:
                 return
@@ -230,7 +235,7 @@ class AsyncUploader(BaseUploader):
 
             self._retried += 1
             try:
-                self.offset = self.get_offset()
+                self.offset = await self._get_offset_in_thread()
             except TusCommunicationError as err:
                 await self._retry_or_cry(err)
             else:

@@ -1,5 +1,6 @@
 import asyncio
 import io
+import threading
 import unittest
 from unittest import mock
 
@@ -150,3 +151,25 @@ class BrokenConnectionTest(unittest.TestCase):
             asyncio.run(uploader.upload())
 
         self.assertEqual(uploader.offset, 5)
+
+    def test_async_retry_does_not_block_event_loop(self):
+        uploader = self.client.async_uploader(
+            file_stream=io.BytesIO(b"hello"), retries=1, retry_delay=0
+        )
+
+        async def upload():
+            loop = asyncio.get_event_loop()
+            other_task_ran = threading.Event()
+
+            def get_offset():
+                loop.call_soon_threadsafe(other_task_ran.set)
+                self.assertTrue(other_task_ran.wait(5))
+                return 5
+
+            uploader.get_offset = get_offset
+            await uploader.upload()
+
+        with aioresponses() as resps:
+            resps.post(SERVER, headers={"location": URL})
+            resps.patch(URL, exception=aiohttp.ServerDisconnectedError())
+            asyncio.run(upload())
