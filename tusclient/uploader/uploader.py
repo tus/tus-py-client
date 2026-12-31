@@ -136,6 +136,8 @@ class Uploader(BaseUploader):
             - ValueError: There is no upload URL, because no upload was created, or its
                 creation failed.
         """
+        # Even if this fails, the server may still delete the upload later.
+        self._terminated = True
         retries = self.retries
         while True:
             try:
@@ -279,6 +281,8 @@ class AsyncUploader(BaseUploader):
         If you cancel this, for example with a timeout, the server may still delete the
         upload later.
         """
+        # Even if this fails, the server may still delete the upload later.
+        self._terminated = True
         retries = self.retries
         while True:
             try:

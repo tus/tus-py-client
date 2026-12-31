@@ -305,8 +305,6 @@ class BaseUploader:
         """Return only if the server confirms that the upload does not exist anymore."""
         if not self.url:
             raise ValueError("There is no upload URL to delete.")
-        # Even if this fails, the server may still delete the upload later.
-        self._terminated = True
         resp = self.session.delete(
             self.url,
             headers=headers,

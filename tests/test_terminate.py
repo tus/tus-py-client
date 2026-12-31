@@ -75,6 +75,7 @@ class TerminateTest(unittest.TestCase):
         with pytest.raises(ValueError):
             self.terminate(uploader)
         self.assertEqual(self.methods(), [])
+        self.check_no_upload(uploader)
 
     def test_twice(self):
         self.responses.delete(URL, status=204)
