@@ -24,6 +24,12 @@ def catch_requests_error(func):
     return _wrapper
 
 
+def parse_offset(headers):
+    """Return the value of the Upload-Offset header, or None if it is not valid."""
+    value = str(headers.get("upload-offset")).strip()
+    return int(value) if value.isdecimal() else None
+
+
 class BaseTusRequest:
     """
     Http Request Abstraction.
@@ -137,3 +143,5 @@ class AsyncTusRequest(BaseTusRequest):
                     self.response_content = await resp.content.read()
         except aiohttp.ClientError as error:
             raise TusUploadFailed(error)
+        except asyncio.TimeoutError as error:
+            raise TusUploadFailed("Request timed out") from error

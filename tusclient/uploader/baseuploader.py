@@ -10,7 +10,7 @@ import zlib
 import requests
 
 from tusclient.exceptions import TusCommunicationError
-from tusclient.request import TusRequest, catch_requests_error
+from tusclient.request import TusRequest, catch_requests_error, parse_offset
 from tusclient.fingerprint import fingerprint, interface
 from tusclient.storage.interface import Storage
 
@@ -197,6 +197,7 @@ class BaseUploader:
         self.retries = retries
         self.request = None
         self._retried = 0
+        self._offset_unknown = False
         self.retry_delay = retry_delay
         self.upload_checksum = upload_checksum
         self.upload_length_deferred = upload_length_deferred
@@ -238,7 +239,6 @@ class BaseUploader:
         """The client certificate used for the configured client"""
         return self.client.client_cert if self.client is not None else None
 
-    @catch_requests_error
     def get_offset(self):
         """
         Return offset from tus server.
@@ -246,19 +246,25 @@ class BaseUploader:
         This is different from the instance attribute 'offset' because this makes an
         http request to the tus server to retrieve the offset.
         """
+        return self._request_offset(self.get_headers())
+
+    @catch_requests_error
+    def _request_offset(self, headers):
         resp = requests.head(
             self.url,
-            headers=self.get_headers(),
+            headers=headers,
             verify=self.verify_tls_cert,
             cert=self.client_cert,
+            # Like for PATCH requests. This is not the default for HEAD.
+            allow_redirects=True,
         )
-        offset = resp.headers.get("upload-offset")
-        if offset is None:
+        offset = parse_offset(resp.headers)
+        if offset is None or not 200 <= resp.status_code < 300:
             msg = "Attempt to retrieve offset fails with status {}".format(
                 resp.status_code
             )
             raise TusCommunicationError(msg, resp.status_code, resp.content)
-        return int(offset)
+        return offset
 
     def encode_metadata(self):
         """
@@ -303,6 +309,7 @@ class BaseUploader:
                 # Process case where stored url is no longer valid.
                 if (
                     key
+                    and error.status_code is not None
                     and 400 <= error.status_code <= 499
                     and error.status_code not in special_case_codes
                 ):
@@ -312,8 +319,13 @@ class BaseUploader:
                     raise error
 
     def _get_fingerprint(self):
-        with self.get_file_stream() as stream:
+        stream = self.get_file_stream()
+        try:
             return self.fingerprinter.get_fingerprint(stream)
+        finally:
+            # The caller's own stream is still needed for the upload.
+            if stream is not self.file_stream:
+                stream.close()
 
     def set_url(self, url: str):
         """Set the upload URL"""

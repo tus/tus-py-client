@@ -10,11 +10,17 @@ import ssl
 from tusclient.uploader.baseuploader import BaseUploader
 
 from tusclient.exceptions import TusUploadFailed, TusCommunicationError
-from tusclient.request import TusRequest, AsyncTusRequest, catch_requests_error
+from tusclient.request import TusRequest, AsyncTusRequest, catch_requests_error, parse_offset
 
 
 def _verify_upload(request: TusRequest):
     if 200 <= request.status_code < 300:
+        if parse_offset(request.response_headers) is None:
+            raise TusUploadFailed(
+                "Response has no valid Upload-Offset header",
+                request.status_code,
+                request.response_content,
+            )
         return True
     else:
         raise TusUploadFailed("", request.status_code, request.response_content)
@@ -41,6 +47,7 @@ class Uploader(BaseUploader):
             # only the POST request needs to be performed.
             self.set_url(self.create_url())
             self.offset = 0
+            self._offset_unknown = False
 
         while self.stop_at is None or (self.offset < self.stop_at):
             self.upload_chunk()
@@ -56,9 +63,12 @@ class Uploader(BaseUploader):
         if not self.url:
             self.set_url(self.create_url())
             self.offset = 0
+            self._offset_unknown = False
 
-        self._do_request()
-        self.offset = int(self.request.response_headers.get("upload-offset"))
+        if self._offset_unknown:
+            self._resume()
+        else:
+            self._do_request()
         if self.upload_length_deferred and self.request.stream_eof:
             self.stop_at = self.offset
 
@@ -85,23 +95,40 @@ class Uploader(BaseUploader):
 
     def _do_request(self):
         self.request = TusRequest(self)
+        self._offset_unknown = True
         try:
             self.request.perform()
             _verify_upload(self.request)
         except TusUploadFailed as error:
             self._retry_or_cry(error)
+        else:
+            self.offset = parse_offset(self.request.response_headers)
+            self._offset_unknown = False
+
+    def _resume(self):
+        """
+        Continue after an interrupted request, of which the server may have
+        stored some data.
+        """
+        try:
+            self.offset = self.get_offset()
+        except TusCommunicationError as err:
+            self._retry_or_cry(
+                TusUploadFailed(err.args[0], err.status_code, err.response_content)
+            )
+        else:
+            self._offset_unknown = False
+            # Only the response may have been lost. Some servers reject a
+            # PATCH request for an upload which is already complete.
+            if self.stop_at is None or self.offset < self.stop_at:
+                self._do_request()
 
     def _retry_or_cry(self, error):
         if self.retries > self._retried:
             time.sleep(self.retry_delay)
 
             self._retried += 1
-            try:
-                self.offset = self.get_offset()
-            except TusCommunicationError as err:
-                self._retry_or_cry(err)
-            else:
-                self._do_request()
+            self._resume()
         else:
             raise error
 
@@ -109,6 +136,13 @@ class Uploader(BaseUploader):
 class AsyncUploader(BaseUploader):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+    async def _get_offset_in_thread(self):
+        # The request blocks, so it must not run on the event loop.
+        loop = asyncio.get_event_loop()
+        return await loop.run_in_executor(
+            None, self._request_offset, self.get_headers()
+        )
 
     async def upload(self, stop_at: Optional[int] = None):
         """
@@ -127,6 +161,7 @@ class AsyncUploader(BaseUploader):
         if not self.url:
             self.set_url(await self.create_url())
             self.offset = 0
+            self._offset_unknown = False
 
         while self.stop_at is None or (self.offset < self.stop_at):
             await self.upload_chunk()
@@ -142,9 +177,12 @@ class AsyncUploader(BaseUploader):
         if not self.url:
             self.set_url(await self.create_url())
             self.offset = 0
+            self._offset_unknown = False
 
-        await self._do_request()
-        self.offset = int(self.request.response_headers.get("upload-offset"))
+        if self._offset_unknown:
+            await self._resume()
+        else:
+            await self._do_request()
         if self.upload_length_deferred and self.request.stream_eof:
             self.stop_at = self.offset
 
@@ -181,25 +219,44 @@ class AsyncUploader(BaseUploader):
                     return urljoin(self.client.url, url)
         except aiohttp.ClientError as error:
             raise TusCommunicationError(error)
+        except asyncio.TimeoutError as error:
+            raise TusCommunicationError("Request timed out") from error
 
     async def _do_request(self):
         self.request = AsyncTusRequest(self)
+        self._offset_unknown = True
         try:
             await self.request.perform()
             _verify_upload(self.request)
         except TusUploadFailed as error:
             await self._retry_or_cry(error)
+        else:
+            self.offset = parse_offset(self.request.response_headers)
+            self._offset_unknown = False
+
+    async def _resume(self):
+        """
+        Continue after an interrupted request, of which the server may have
+        stored some data.
+        """
+        try:
+            self.offset = await self._get_offset_in_thread()
+        except TusCommunicationError as err:
+            await self._retry_or_cry(
+                TusUploadFailed(err.args[0], err.status_code, err.response_content)
+            )
+        else:
+            self._offset_unknown = False
+            # Only the response may have been lost. Some servers reject a
+            # PATCH request for an upload which is already complete.
+            if self.stop_at is None or self.offset < self.stop_at:
+                await self._do_request()
 
     async def _retry_or_cry(self, error):
         if self.retries > self._retried:
             await asyncio.sleep(self.retry_delay)
 
             self._retried += 1
-            try:
-                self.offset = self.get_offset()
-            except TusCommunicationError as err:
-                await self._retry_or_cry(err)
-            else:
-                await self._do_request()
+            await self._resume()
         else:
             raise error
