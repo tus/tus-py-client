@@ -67,3 +67,26 @@ class BrokenConnectionTest(unittest.TestCase):
             uploader = self.client.async_uploader(file_stream=io.BytesIO(b"hello"))
             with pytest.raises(exceptions.TusUploadFailed, match="Upload-Offset"):
                 asyncio.run(uploader.upload())
+
+    @responses.activate
+    def test_async_timeout_is_retried(self):
+        responses.head(URL, headers={"upload-offset": "2"})
+        with aioresponses() as resps:
+            resps.post(SERVER, headers={"location": URL})
+            resps.patch(URL, exception=asyncio.TimeoutError())
+            resps.patch(URL, headers={"upload-offset": "5"})
+
+            uploader = self.client.async_uploader(
+                file_stream=io.BytesIO(b"hello"), retries=1, retry_delay=0
+            )
+            asyncio.run(uploader.upload())
+
+        self.assertEqual(uploader.offset, 5)
+
+    def test_async_timeout_during_creation(self):
+        with aioresponses() as resps:
+            resps.post(SERVER, exception=asyncio.TimeoutError())
+
+            uploader = self.client.async_uploader(file_stream=io.BytesIO(b"hello"))
+            with pytest.raises(exceptions.TusCommunicationError, match="timed out"):
+                asyncio.run(uploader.upload())

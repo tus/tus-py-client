@@ -137,3 +137,5 @@ class AsyncTusRequest(BaseTusRequest):
                     self.response_content = await resp.content.read()
         except aiohttp.ClientError as error:
             raise TusUploadFailed(error)
+        except asyncio.TimeoutError as error:
+            raise TusUploadFailed("Request timed out") from error

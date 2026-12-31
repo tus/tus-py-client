@@ -189,6 +189,8 @@ class AsyncUploader(BaseUploader):
                     return urljoin(self.client.url, url)
         except aiohttp.ClientError as error:
             raise TusCommunicationError(error)
+        except asyncio.TimeoutError as error:
+            raise TusCommunicationError("Request timed out") from error
 
     async def _do_request(self):
         self.request = AsyncTusRequest(self)
