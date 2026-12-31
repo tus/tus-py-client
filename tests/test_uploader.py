@@ -11,7 +11,7 @@ from responses import matchers
 from parametrize import parametrize
 import pytest
 
-from tusclient import exceptions
+from tusclient import client, exceptions
 from tusclient.storage import filestorage
 from tests import mixin
 
@@ -390,3 +390,28 @@ class UploaderTest(mixin.Mixin):
             [c.request.req_kwargs["verify"] for c in responses.calls],
             ["uploader.pem", "uploader.pem"],
         )
+
+    def test_credentials_in_server_url(self):
+        with_credentials = "https://user:p%40ss@example.com/files/a"
+        for server, location, expected in (
+            ("https://user:p%40ss@example.com/files/", "a", with_credentials),
+            (
+                "https://user:p%40ss@example.com/files/",
+                "https://example.com/files/a",
+                with_credentials,
+            ),
+            # Never send them to another host or without encryption.
+            (
+                "https://user:p%40ss@example.com/files/",
+                "https://other.example/files/a",
+                "https://other.example/files/a",
+            ),
+            (
+                "https://user:p%40ss@example.com/files/",
+                "http://example.com/files/a",
+                "http://example.com/files/a",
+            ),
+            ("https://example.com/files/", "a", "https://example.com/files/a"),
+        ):
+            uploader = client.TusClient(server).uploader(file_stream=io.BytesIO(b"a"))
+            self.assertEqual(uploader._get_upload_url(location), expected)

@@ -1,7 +1,6 @@
 from typing import Optional
 import time
 import asyncio
-from urllib.parse import urljoin
 
 import requests
 import aiohttp
@@ -118,7 +117,7 @@ class Uploader(BaseUploader):
                 resp.status_code
             )
             raise TusCommunicationError(msg, resp.status_code, resp.content)
-        return urljoin(self.client.url, url)
+        return self._get_upload_url(url)
 
     def _do_request(self):
         self.request = TusRequest(self)
@@ -244,7 +243,7 @@ class AsyncUploader(BaseUploader):
                         raise TusCommunicationError(
                             msg, resp.status, await resp.content.read()
                         )
-                    return urljoin(self.client.url, url)
+                    return self._get_upload_url(url)
         except aiohttp.ClientError as error:
             raise TusCommunicationError(error)
         except asyncio.TimeoutError as error:

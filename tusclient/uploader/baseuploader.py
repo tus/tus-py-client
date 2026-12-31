@@ -2,6 +2,7 @@ from typing import Any, Optional, IO, Dict, Tuple, TYPE_CHECKING, Union
 import os
 import re
 from base64 import b64encode
+from urllib.parse import urljoin, urlsplit
 from sys import maxsize as MAXSIZE
 import hashlib
 import struct
@@ -349,6 +350,20 @@ class BaseUploader:
             # The caller's own stream is still needed for the upload.
             if stream is not self.file_stream:
                 stream.close()
+
+    def _get_upload_url(self, location: str):
+        """
+        Return the absolute URL for the Location header of a new upload.
+
+        Credentials in the server URL are kept if the upload is on the same
+        server, no matter if the location is relative or absolute.
+        """
+        url = urljoin(self.client.url, location)
+        server, upload = urlsplit(self.client.url), urlsplit(url)
+        host = server.netloc.rpartition("@")[2]
+        if (upload.scheme, upload.netloc.lower()) == (server.scheme, host.lower()):
+            url = upload._replace(netloc=server.netloc).geturl()
+        return url
 
     def set_url(self, url: str):
         """Set the upload URL"""
