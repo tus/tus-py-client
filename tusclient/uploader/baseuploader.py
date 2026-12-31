@@ -143,6 +143,9 @@ class BaseUploader:
     # The URL of the last offset request, and the Upload-Length in its answer.
     _known_length = (None, None)  # type: Tuple[Optional[str], Optional[int]]
 
+    # The key under which the URL is stored.
+    _storage_key = None  # type: Optional[str]
+
     # Without a timeout, do not pass None: the session may set its own.
     _requests_timeout = {}  # type: Dict[str, float]
 
@@ -294,6 +297,41 @@ class BaseUploader:
             self._set_final_length(int(length))
         return offset
 
+    @catch_requests_error
+    def _delete_upload(self, headers):
+        """Return only if the server confirms that the upload does not exist anymore."""
+        if not self.url:
+            raise ValueError("There is no upload URL to delete.")
+        resp = self.session.delete(
+            self.url,
+            headers=headers,
+            verify=self._requests_verify,
+            cert=self.client_cert,
+            stream=False,
+            **self._requests_timeout
+        )
+        # A redirect may have changed the method to GET.
+        if resp.status_code == 204 and resp.request.method == "DELETE":
+            return
+        if resp.status_code in (404, 410):
+            # The upload is gone, or the server does not support DELETE requests.
+            try:
+                self._request_offset(headers)
+            except TusCommunicationError as error:
+                if error.status_code in (404, 410):
+                    return
+                raise
+        msg = "Attempt to delete upload fails with status {}".format(resp.status_code)
+        raise TusCommunicationError(msg, resp.status_code, resp.content)
+
+    def _forget_upload(self):
+        # Another uploader may have stored a new URL for the same file.
+        key = self._storage_key
+        if key is not None and self.url_storage.get_item(key) == self.url:
+            self.url_storage.remove_item(key)
+        self.url = None
+        self.offset = 0
+
     def _set_final_length(self, length: int):
         self.upload_length_deferred = False
         self.file_size = length
@@ -382,6 +420,7 @@ class BaseUploader:
         if self.store_url and self.url_storage:
             key = self._get_fingerprint()
             self.url_storage.set_item(key, url)
+            self._storage_key = key
 
     def _advance_offset(self):
         """

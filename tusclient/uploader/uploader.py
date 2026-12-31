@@ -116,6 +116,34 @@ class Uploader(BaseUploader):
             # The server may have stored only a part of the last chunk.
             self._set_final_length(self.request.upload_length)
 
+    def terminate(self):
+        """
+        Delete the upload from the server, whether it is finished or not.
+
+        If this returns, the upload is gone, its URL is removed from the URL storage, and
+        `upload` starts a new upload. If this raises an error, the upload may still exist,
+        and you can call this again. Failed requests are retried if `retries` is set.
+
+        The server must support the `termination` extension. Do not call this while the
+        upload is still running.
+
+        :Raises:
+            - TusCommunicationError: The server did not confirm that the upload is gone.
+            - ValueError: There is no upload URL, because no upload was created, its creation
+                failed, or it is already deleted.
+        """
+        retries = self.retries
+        while True:
+            try:
+                self._delete_upload(self.get_headers())
+                break
+            except TusCommunicationError:
+                if retries <= 0:
+                    raise
+            retries -= 1
+            time.sleep(self.retry_delay)
+        self._forget_upload()
+
     @catch_requests_error
     def create_url(self):
         """
@@ -238,6 +266,25 @@ class AsyncUploader(BaseUploader):
         if self.upload_length_deferred and self.request.stream_eof:
             # The server may have stored only a part of the last chunk.
             self._set_final_length(self.request.upload_length)
+
+    async def terminate(self):
+        """
+        Delete the upload from the server, like `Uploader.terminate`.
+        """
+        retries = self.retries
+        while True:
+            try:
+                # The request blocks, so it must not run on the event loop.
+                await asyncio.get_event_loop().run_in_executor(
+                    None, self._delete_upload, self.get_headers()
+                )
+                break
+            except TusCommunicationError:
+                if retries <= 0:
+                    raise
+            retries -= 1
+            await asyncio.sleep(self.retry_delay)
+        self._forget_upload()
 
     async def create_url(self):
         """
