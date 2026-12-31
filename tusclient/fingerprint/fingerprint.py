@@ -57,26 +57,25 @@ class UploadFingerprint(Fingerprint):
         self._endpoint = endpoint
 
     def get_fingerprint(self, fs: IO):
+        # Do this first, because it can write buffered changes to the file.
+        content = super().get_fingerprint(fs)
         # Not the credentials, because a new password is still the same server.
         parts = urlsplit(str(self._endpoint or ""))
         host = parts.netloc.rpartition("@")[2]
         details = [parts._replace(netloc=host).geturl()] + self._get_file_details(fs)
         digest = hashlib.md5("\0".join(details).encode("utf-8", "surrogatepass"))
-        return "{}--upload:{}".format(super().get_fingerprint(fs), digest.hexdigest())
+        return "{}--upload:{}".format(content, digest.hexdigest())
 
     def _get_file_details(self, fs: IO):
-        # Check the name first, because fileno() moves a SpooledTemporaryFile to
-        # the disk.
-        name = getattr(fs, "name", None)
-        if not name or not isinstance(name, (str, bytes)):
-            return []
         try:
-            path = os.path.realpath(os.fsdecode(name))
+            # Do this first, because it fails if there is no name, and fileno()
+            # moves a SpooledTemporaryFile to the disk.
+            path = os.path.realpath(os.fsdecode(fs.name))
             info = os.stat(path)
             # The name can be a label like "<stdin>", or the path of another file
             # if the working directory was changed.
-            if not os.path.samestat(info, os.fstat(fs.fileno())):
-                return []
+            if os.path.samestat(info, os.fstat(fs.fileno())):
+                return [path, str(info.st_mtime_ns)]
         except Exception:  # Streams can raise anything if they are not a file.
-            return []
-        return [os.path.normcase(path), str(info.st_mtime_ns)]
+            pass
+        return []

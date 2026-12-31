@@ -1,5 +1,6 @@
 import io
 import os
+import pathlib
 import tempfile
 import unittest
 from unittest import mock
@@ -126,3 +127,19 @@ class UploadFingerprintTest(unittest.TestCase):
     def test_unusual_endpoints(self):
         for endpoint in (None, b"https://example.com/files/"):
             self.assertEqual(self.get(self.path, endpoint), self.get(self.path, endpoint))
+
+    def test_path_object_as_name(self):
+        fingerprinter = fingerprint.UploadFingerprint("https://example.com/files/")
+        with open(self.path, "rb") as f:
+            stream = mock.Mock(wraps=f)
+            stream.name = pathlib.Path(self.path)
+            self.assertEqual(fingerprinter.get_fingerprint(stream), self.get(self.path))
+
+    def test_buffered_change(self):
+        fingerprinter = fingerprint.UploadFingerprint("https://example.com/files/")
+        before = self.get(self.path)
+        with open(self.path, "r+b") as f:
+            f.seek(69999)
+            f.write(b"b")
+            f.seek(0)
+            self.assertNotEqual(before, fingerprinter.get_fingerprint(f))
