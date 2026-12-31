@@ -373,6 +373,8 @@ class BaseUploader:
     def set_url(self, url: str):
         """Set the upload URL"""
         self.url = url
+        # A new upload can get the URL of an old one.
+        self._known_length = (None, None)
         if self.store_url and self.url_storage:
             key = self._get_fingerprint()
             self.url_storage.set_item(key, url)

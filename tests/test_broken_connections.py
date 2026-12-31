@@ -548,19 +548,21 @@ class BrokenConnectionTest(unittest.TestCase):
                     self.upload_to_url(is_async, headers)
                     self.upload_to_url(is_async, headers, stop_at=3)
 
-    @responses.activate
     def test_new_upload_after_url_of_bigger_upload(self):
-        responses.head(URL, headers={"upload-offset": "7", "upload-length": "9"})
-        responses.post(SERVER, headers={"location": URL + "2"})
-        responses.patch(URL + "2", headers={"upload-offset": "5"})
+        # The server may use the URL of the old upload again.
+        for new_url in (URL, URL + "2"):
+            with self.subTest(new_url=new_url), responses.RequestsMock() as resps:
+                resps.head(URL, headers={"upload-offset": "7", "upload-length": "9"})
+                resps.post(SERVER, headers={"location": new_url})
+                resps.patch(new_url, headers={"upload-offset": "5"})
 
-        uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"), url=URL)
-        self.assertEqual(uploader.offset, 7)
-        with pytest.raises(exceptions.TusUploadFailed, match="different file"):
-            uploader.upload()
-        uploader.url = None
-        uploader.upload()
-        uploader.upload()
+                uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"), url=URL)
+                self.assertEqual(uploader.offset, 7)
+                with pytest.raises(exceptions.TusUploadFailed, match="different file"):
+                    uploader.upload()
+                uploader.url = None
+                uploader.upload()
+                uploader.upload()
 
-        self.assertEqual(responses.calls[-1].request.body, b"hello")
-        self.assertEqual(uploader.offset, 5)
+                self.assertEqual(resps.calls[-1].request.body, b"hello")
+                self.assertEqual(uploader.offset, 5)
