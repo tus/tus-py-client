@@ -51,6 +51,7 @@ class BaseTusRequest:
         self.response_headers = {}
         self.response_content = None
         self.stream_eof = False
+        self.upload_length = None
         self.verify_tls_cert = bool(uploader.verify_tls_cert)
         self.file = uploader.get_file_stream()
         self.file.seek(uploader.offset)
@@ -91,7 +92,8 @@ class TusRequest(BaseTusRequest):
             self.add_checksum(chunk)
             headers = self._request_headers
             if stream_eof and self._upload_length_deferred:
-                headers["upload-length"] = str(self._offset + len(chunk))
+                self.upload_length = self._offset + len(chunk)
+                headers["upload-length"] = str(self.upload_length)
             resp = requests.patch(
                 self._url,
                 data=chunk,
@@ -125,7 +127,8 @@ class AsyncTusRequest(BaseTusRequest):
         stream_eof = len(chunk) < self._content_length
         self.add_checksum(chunk)
         if stream_eof and self._upload_length_deferred:
-            self._request_headers["upload-length"] = str(self._offset + len(chunk))
+            self.upload_length = self._offset + len(chunk)
+            self._request_headers["upload-length"] = str(self.upload_length)
         try:
             ssl_ctx = ssl.create_default_context()
             if (self.client_cert is not None):

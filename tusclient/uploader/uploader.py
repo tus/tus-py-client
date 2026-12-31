@@ -70,7 +70,8 @@ class Uploader(BaseUploader):
         else:
             self._do_request()
         if self.upload_length_deferred and self.request.stream_eof:
-            self.stop_at = self.offset
+            # The server may have stored only a part of the last chunk.
+            self._set_final_length(self.request.upload_length)
 
     @catch_requests_error
     def create_url(self):
@@ -184,7 +185,8 @@ class AsyncUploader(BaseUploader):
         else:
             await self._do_request()
         if self.upload_length_deferred and self.request.stream_eof:
-            self.stop_at = self.offset
+            # The server may have stored only a part of the last chunk.
+            self._set_final_length(self.request.upload_length)
 
     async def create_url(self):
         """

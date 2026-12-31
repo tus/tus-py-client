@@ -376,3 +376,17 @@ class BrokenConnectionTest(unittest.TestCase):
 
         self.assertTrue(uploader.upload_length_deferred)
         self.assertIsNone(uploader.stop_at)
+
+    @responses.activate
+    def test_deferred_length_with_partly_stored_last_chunk(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, headers={"upload-offset": "2"})
+        responses.patch(URL, headers={"upload-offset": "5"})
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"), upload_length_deferred=True
+        )
+        uploader.upload()
+
+        self.assertEqual(uploader.offset, 5)
+        self.assertEqual(responses.calls[-1].request.body, b"llo")
