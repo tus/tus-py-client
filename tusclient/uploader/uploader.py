@@ -15,9 +15,21 @@ from tusclient.request import TusRequest, AsyncTusRequest, catch_requests_error,
 
 def _verify_upload(request: TusRequest):
     if 200 <= request.status_code < 300:
-        if parse_offset(request.response_headers) is None:
+        offset = parse_offset(request.response_headers)
+        if offset is None:
             raise TusUploadFailed(
                 "Response has no valid Upload-Offset header",
+                request.status_code,
+                request.response_content,
+            )
+        if (
+            offset == request._offset
+            and request._content_length > 0
+            and request.upload_length is None
+        ):
+            raise TusUploadFailed(
+                "No progress at offset {}: the server stored nothing or the "
+                "file became shorter".format(offset),
                 request.status_code,
                 request.response_content,
             )

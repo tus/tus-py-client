@@ -390,3 +390,14 @@ class BrokenConnectionTest(unittest.TestCase):
 
         self.assertEqual(uploader.offset, 5)
         self.assertEqual(responses.calls[-1].request.body, b"llo")
+
+    @responses.activate
+    def test_no_progress(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, headers={"upload-offset": "0"})
+        # Ends the test if the uploader does not stop by itself.
+        responses.patch(URL, status=500)
+
+        uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"))
+        with pytest.raises(exceptions.TusUploadFailed, match="No progress"):
+            uploader.upload()
