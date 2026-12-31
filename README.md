@@ -91,7 +91,7 @@ If you want to work on tus-py-client internally, follow these few steps:
    pytest
    ```
 
-3. Releasing a new version (see https://realpython.com/pypi-publish-python-package/)
+3. Releasing a new version
 
    ```bash
    # Update version in tusclient/__init__.py
@@ -102,18 +102,10 @@ If you want to work on tus-py-client internally, follow these few steps:
 
    pytest
 
-   # Commit and tag
-   git commit -m 'v1.2.3'
-   git tag v1.2.3
-
-   # Build and release
-   pip install build twine
-   python -m build
-   twine check dist/*
-   twine upload dist/*
-
-   # Then: make release on GitHub
+   git commit -am 'v1.2.3'
    ```
+
+   Merge this to main. Then make a release on GitHub with the new tag `v1.2.3`. The [Release workflow](.github/workflows/release.yml) builds the package and publishes it to PyPI.
 
 ## License
 
