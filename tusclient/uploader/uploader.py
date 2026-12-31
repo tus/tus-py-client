@@ -122,7 +122,7 @@ class Uploader(BaseUploader):
 
         If this returns, the upload is gone, its URL is removed from the URL storage, and
         `upload` starts a new upload. If this raises an error, the upload may still exist,
-        and you can call this again. Failed requests are retried if `retries` is set.
+        and you can call this again. Redirects are not followed. Failed requests are retried if `retries` is set.
 
         The server must support the `termination` extension. Do not call this while the
         upload is still running.
@@ -270,6 +270,9 @@ class AsyncUploader(BaseUploader):
     async def terminate(self):
         """
         Delete the upload from the server, like `Uploader.terminate`.
+
+        If you cancel this, for example with a timeout, the request is still sent. Do not
+        continue the upload then, because it may be deleted later.
         """
         retries = self.retries
         while True:

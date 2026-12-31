@@ -139,7 +139,6 @@ class TerminateTest(unittest.TestCase):
 
         self.assertEqual(error.value.status_code, status)
         self.assertEqual(uploader.url, URL)
-        self.assertEqual(uploader.offset, 2)
         self.assertEqual(storage.get_item(key), URL)
 
     def test_failure(self):
@@ -158,16 +157,32 @@ class TerminateTest(unittest.TestCase):
                 self.responses.upsert("DELETE", URL, body=error)
                 self.check_failure(None)
 
-    def test_redirect_that_does_not_delete(self):
-        self.responses.delete(URL, status=302, headers={"location": SERVER + "login"})
-        self.responses.get(SERVER + "login", status=204)
-        self.check_failure(204)
+    def test_redirect_is_not_followed(self):
+        for status in (302, 307, 308):
+            with self.subTest(status=status):
+                self.responses.upsert(
+                    "DELETE", URL, status=status, headers={"location": NEW_URL}
+                )
+                self.check_failure(status)
+                self.assertEqual(self.methods(), ["DELETE"])
 
-    def test_redirect_that_deletes(self):
-        self.responses.delete(URL, status=307, headers={"location": SERVER + "moved"})
-        self.responses.delete(SERVER + "moved", status=204)
-        self.terminate(self.make())
-        self.assertEqual(self.methods(), ["DELETE", "DELETE"])
+    def test_upload_after_lost_answer(self):
+        """The upload was complete, but it may be deleted now."""
+        self.responses.upsert("HEAD", URL, headers={"upload-offset": "5"})
+        uploader = self.make()
+        self.run_method(uploader.upload)
+        self.responses.delete(URL, body=requests.exceptions.ConnectionError("cut"))
+        with pytest.raises(exceptions.TusCommunicationError):
+            self.terminate(uploader)
+
+        self.run_method(uploader.upload)
+        self.assertEqual(uploader.offset, 5)
+
+        with pytest.raises(exceptions.TusCommunicationError):
+            self.terminate(uploader)
+        self.responses.upsert("HEAD", URL, status=404)
+        with pytest.raises(exceptions.TusUploadFailed):
+            self.run_method(uploader.upload)
 
     def test_retries(self):
         self.responses.delete(URL, status=423)

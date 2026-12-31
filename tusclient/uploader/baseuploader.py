@@ -305,16 +305,20 @@ class BaseUploader:
         """Return only if the server confirms that the upload does not exist anymore."""
         if not self.url:
             raise ValueError("There is no upload URL to delete.")
+        # If the answer is lost, upload() must ask the server for the offset.
+        self.offset = 0
+        self._offset_unknown = True
         resp = self.session.delete(
             self.url,
             headers=headers,
             verify=self._requests_verify,
             cert=self.client_cert,
             stream=False,
+            # A redirect could lead to a different upload.
+            allow_redirects=False,
             **self._requests_timeout
         )
-        # A redirect may have changed the method to GET.
-        if resp.status_code == 204 and resp.request.method == "DELETE":
+        if resp.status_code == 204:
             return
         if resp.status_code in (404, 410):
             # The upload is gone, or the server does not support DELETE requests.
@@ -328,7 +332,7 @@ class BaseUploader:
         raise TusCommunicationError(msg, resp.status_code, resp.content)
 
     def _forget_upload(self):
-        url, self.url, self.offset = self.url, None, 0
+        url, self.url = self.url, None
         if self._length_was_deferred:
             # The length of the deleted upload may differ from that of the next one.
             self.upload_length_deferred = True
