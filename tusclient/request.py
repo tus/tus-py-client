@@ -69,6 +69,20 @@ class BaseTusRequest:
         self._checksum_algorithm = uploader.checksum_algorithm
         self._checksum_algorithm_name = uploader.checksum_algorithm_name
 
+    def _read_chunk(self):
+        """
+        Read until the chunk is complete or the file ends.
+
+        A single read() may return less, for example of an unbuffered file.
+        """
+        chunk = self.file.read(self._content_length)
+        while chunk and len(chunk) < self._content_length:
+            data = self.file.read(self._content_length - len(chunk))
+            if not data:
+                break
+            chunk += data
+        return chunk
+
     def add_checksum(self, chunk: bytes):
         if self._upload_checksum:
             self._request_headers["upload-checksum"] = " ".join(
@@ -87,7 +101,7 @@ class TusRequest(BaseTusRequest):
         Perform actual request.
         """
         try:
-            chunk = self.file.read(self._content_length)
+            chunk = self._read_chunk()
             stream_eof = len(chunk) < self._content_length
             self.add_checksum(chunk)
             headers = self._request_headers
@@ -123,7 +137,7 @@ class AsyncTusRequest(BaseTusRequest):
         """
         Perform actual request.
         """
-        chunk = self.file.read(self._content_length)
+        chunk = self._read_chunk()
         stream_eof = len(chunk) < self._content_length
         self.add_checksum(chunk)
         if stream_eof and self._upload_length_deferred:

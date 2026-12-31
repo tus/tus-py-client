@@ -401,3 +401,60 @@ class BrokenConnectionTest(unittest.TestCase):
         uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"))
         with pytest.raises(exceptions.TusUploadFailed, match="No progress"):
             uploader.upload()
+
+    @responses.activate
+    def test_offset_that_goes_back_is_a_failure(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, headers={"upload-offset": "3"})
+        responses.patch(URL, headers={"upload-offset": "0"})
+        responses.patch(URL, status=500)
+
+        uploader = self.client.uploader(file_stream=io.BytesIO(b"hello!"), chunk_size=3)
+        with pytest.raises(exceptions.TusUploadFailed, match="No progress"):
+            uploader.upload()
+
+    @responses.activate
+    def test_stop_at_beyond_end_of_file_that_shrank(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, headers={"upload-offset": "2"})
+        stream = io.BytesIO(b"hello")
+
+        uploader = self.client.uploader(file_stream=stream)
+        uploader.upload(stop_at=2)
+        stream.truncate(2)
+        with pytest.raises(exceptions.TusUploadFailed, match="No progress"):
+            uploader.upload(stop_at=1000)
+
+    def test_short_reads(self):
+        class ShortReads(io.BytesIO):
+            def read(self, size=-1):
+                return super().read(min(size, 2))
+
+        for deferred in (False, True):
+            with responses.RequestsMock() as resps:
+                resps.post(SERVER, headers={"location": URL})
+                resps.patch(URL, headers={"upload-offset": "3"})
+                resps.patch(URL, headers={"upload-offset": "5"})
+
+                uploader = self.client.uploader(
+                    file_stream=ShortReads(b"hello"),
+                    chunk_size=3,
+                    upload_length_deferred=deferred,
+                )
+                uploader.upload()
+
+                self.assertEqual(
+                    [call.request.body for call in resps.calls], [None, b"hel", b"lo"]
+                )
+
+    @responses.activate
+    def test_stop_at_zero_with_deferred_length(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, headers={"upload-offset": "5"})
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"), chunk_size=10, upload_length_deferred=True
+        )
+        uploader.upload(stop_at=0)
+
+        self.assertEqual(uploader.offset, 5)

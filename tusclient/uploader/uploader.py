@@ -13,7 +13,7 @@ from tusclient.exceptions import TusUploadFailed, TusCommunicationError
 from tusclient.request import TusRequest, AsyncTusRequest, catch_requests_error, parse_offset
 
 
-def _verify_upload(request: TusRequest):
+def _verify_upload(request: TusRequest, old_offset: int):
     if 200 <= request.status_code < 300:
         offset = parse_offset(request.response_headers)
         if offset is None:
@@ -22,8 +22,8 @@ def _verify_upload(request: TusRequest):
                 request.status_code,
                 request.response_content,
             )
-        if (
-            offset == request._offset
+        if offset < old_offset or (
+            offset == old_offset
             and request._content_length > 0
             and request.upload_length is None
         ):
@@ -111,7 +111,7 @@ class Uploader(BaseUploader):
         self._offset_unknown = True
         try:
             self.request.perform()
-            _verify_upload(self.request)
+            _verify_upload(self.request, self.offset)
         except TusUploadFailed as error:
             self._retry_or_cry(error)
         else:
@@ -241,7 +241,7 @@ class AsyncUploader(BaseUploader):
         self._offset_unknown = True
         try:
             await self.request.perform()
-            _verify_upload(self.request)
+            _verify_upload(self.request, self.offset)
         except TusUploadFailed as error:
             await self._retry_or_cry(error)
         else:

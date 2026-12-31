@@ -350,11 +350,8 @@ class BaseUploader:
 
     def _limit_stop_at(self, stop_at: Optional[int]):
         if self.file_size is None:
-            return stop_at
-        if stop_at and stop_at > self.file_size:
-            # Use the current size, because the file may have grown.
-            return min(stop_at, self.get_file_size())
-        return stop_at or self.file_size
+            return stop_at or None
+        return min(stop_at or self.file_size, self.file_size)
 
     def get_request_length(self):
         """
