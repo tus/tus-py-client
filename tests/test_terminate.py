@@ -38,18 +38,21 @@ class TerminateTest(unittest.TestCase):
         self.responses.calls.reset()
         self.run_method(uploader.terminate)
 
-    def check_new_upload(self, uploader):
+    def check_new_upload(self, uploader, length="5", size=5):
         """Check that upload() starts at zero, and only uses the new URL."""
         self.responses.calls.reset()
         self.responses.post(SERVER, headers={"location": NEW_URL})
-        self.responses.patch(NEW_URL, headers={"upload-offset": "5"})
+        self.responses.patch(NEW_URL, headers={"upload-offset": str(size)})
         self.run_method(uploader.upload)
         self.assertEqual(
             [(c.request.method, c.request.url) for c in self.responses.calls],
             [("POST", SERVER), ("PATCH", NEW_URL)],
         )
         self.assertEqual(self.responses.calls[1].request.headers["upload-offset"], "0")
-        self.assertEqual(self.responses.calls[0].request.headers["upload-length"], "5")
+        self.assertEqual(
+            self.responses.calls[0].request.headers.get("upload-length"), length
+        )
+        self.assertEqual(len(self.responses.calls[1].request.body), size)
         self.assertEqual(uploader.url, NEW_URL)
 
     def methods(self):
@@ -200,6 +203,16 @@ class TerminateTest(unittest.TestCase):
         self.check_new_upload(uploader)
         self.assertEqual(storage.get_item(key), NEW_URL)
 
+    def test_storage_fails(self):
+        self.responses.delete(URL, status=204)
+        storage = self.storage()
+        uploader = self.stored(storage)
+        with mock.patch.object(storage, "remove_item", side_effect=OSError):
+            with pytest.raises(OSError):
+                self.terminate(uploader)
+        self.assertEqual(uploader.offset, 0)
+        self.check_new_upload(uploader)
+
     def test_stored_url_of_other_upload_is_kept(self):
         self.responses.delete(URL, status=204)
         storage = self.storage()
@@ -238,12 +251,16 @@ class TerminateTest(unittest.TestCase):
 
     def test_deferred_length(self):
         self.responses.delete(URL, status=204)
-        uploader = self.make(upload_length_deferred=True, chunk_size=10)
+        uploader = self.make(upload_length_deferred=True, chunk_size=20)
         self.responses.patch(URL, headers={"upload-offset": "5"})
         self.run_method(uploader.upload)
         self.assertEqual(uploader.offset, 5)
+        self.assertFalse(uploader.upload_length_deferred)
         self.terminate(uploader)
-        self.check_new_upload(uploader)
+        self.assertTrue(uploader.upload_length_deferred)
+        uploader.file_stream.seek(0)
+        uploader.file_stream.write(b"hello world")
+        self.check_new_upload(uploader, length=None, size=11)
 
     def test_deferred_length_of_unfinished_upload(self):
         self.responses.delete(URL, status=204)
@@ -295,10 +312,10 @@ class AsyncTerminateTest(TerminateTest):
     def run_method(self, method, *args):
         return asyncio.run(method(*args))
 
-    def check_new_upload(self, uploader):
+    def check_new_upload(self, uploader, length="5", size=5):
         with aioresponses() as resps:
             resps.post(SERVER, headers={"location": NEW_URL})
-            resps.patch(NEW_URL, headers={"upload-offset": "5"})
+            resps.patch(NEW_URL, headers={"upload-offset": str(size)})
             self.run_method(uploader.upload)
             sent = [
                 (method, str(url), calls[0].kwargs["headers"])
@@ -307,7 +324,8 @@ class AsyncTerminateTest(TerminateTest):
         self.assertEqual(
             [request[:2] for request in sent], [("POST", SERVER), ("PATCH", NEW_URL)]
         )
-        self.assertEqual(sent[0][2]["upload-length"], "5")
+        self.assertEqual(sent[0][2].get("upload-length"), length)
+        self.assertEqual(uploader.offset, size)
         self.assertEqual(sent[1][2]["upload-offset"], "0")
         self.assertEqual(uploader.url, NEW_URL)
 
@@ -319,13 +337,17 @@ class AsyncTerminateTest(TerminateTest):
 
     def test_deferred_length(self):
         self.responses.delete(URL, status=204)
-        uploader = self.make(upload_length_deferred=True, chunk_size=10)
+        uploader = self.make(upload_length_deferred=True, chunk_size=20)
         with aioresponses() as resps:
             resps.patch(URL, headers={"upload-offset": "5"})
             self.run_method(uploader.upload)
         self.assertEqual(uploader.offset, 5)
+        self.assertFalse(uploader.upload_length_deferred)
         self.terminate(uploader)
-        self.check_new_upload(uploader)
+        self.assertTrue(uploader.upload_length_deferred)
+        uploader.file_stream.seek(0)
+        uploader.file_stream.write(b"hello world")
+        self.check_new_upload(uploader, length=None, size=11)
 
     def test_does_not_block_the_event_loop(self):
         threads = []

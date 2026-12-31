@@ -143,6 +143,9 @@ class BaseUploader:
     # The URL of the last offset request, and the Upload-Length in its answer.
     _known_length = (None, None)  # type: Tuple[Optional[str], Optional[int]]
 
+    # If the length is known now, but was not at the start of the upload.
+    _length_was_deferred = False
+
     # The key under which the URL is stored.
     _storage_key = None  # type: Optional[str]
 
@@ -325,14 +328,18 @@ class BaseUploader:
         raise TusCommunicationError(msg, resp.status_code, resp.content)
 
     def _forget_upload(self):
+        url, self.url, self.offset = self.url, None, 0
+        if self._length_was_deferred:
+            # The length of the deleted upload may differ from that of the next one.
+            self.upload_length_deferred = True
+            self.file_size = None
         # Another uploader may have stored a new URL for the same file.
         key = self._storage_key
-        if key is not None and self.url_storage.get_item(key) == self.url:
+        if key is not None and self.url_storage.get_item(key) == url:
             self.url_storage.remove_item(key)
-        self.url = None
-        self.offset = 0
 
     def _set_final_length(self, length: int):
+        self._length_was_deferred = True
         self.upload_length_deferred = False
         self.file_size = length
         self.stop_at = length if self.stop_at is None else min(self.stop_at, length)
