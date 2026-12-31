@@ -1,3 +1,7 @@
+### 1.5.0 / 2026-12-31
+
+- Add `terminate()` to `Uploader` and `AsyncUploader`, to delete an upload from a server that supports the termination extension. It only returns if the server confirms that the upload is gone, and removes the URL from the URL storage.
+
 ### 1.4.0 / 2026-12-31
 
 - Add the `timeout` option to `Uploader`. Without it, a server that accepts the connection but never answers blocks the uploader forever. It limits how long the connection may be silent, not how long an upload takes. With `AsyncUploader`, the request for the offset now stops after 5 minutes of silence.
