@@ -139,6 +139,7 @@ class TerminateTest(unittest.TestCase):
 
         self.assertEqual(error.value.status_code, status)
         self.assertEqual(uploader.url, URL)
+        self.assertEqual(uploader.offset, 2)
         self.assertEqual(storage.get_item(key), URL)
 
     def test_failure(self):
@@ -165,6 +166,16 @@ class TerminateTest(unittest.TestCase):
                 )
                 self.check_failure(status)
                 self.assertEqual(self.methods(), ["DELETE"])
+
+    def test_empty_upload_after_lost_answer(self):
+        self.responses.upsert("HEAD", URL, headers={"upload-offset": "0"})
+        uploader = self.make(file_stream=io.BytesIO())
+        self.responses.delete(URL, body=requests.exceptions.ConnectionError("cut"))
+        with pytest.raises(exceptions.TusCommunicationError):
+            self.terminate(uploader)
+        self.responses.upsert("HEAD", URL, status=404)
+        with pytest.raises(exceptions.TusUploadFailed):
+            self.run_method(uploader.upload)
 
     def test_upload_after_lost_answer(self):
         """The upload was complete, but it may be deleted now."""

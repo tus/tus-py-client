@@ -306,7 +306,6 @@ class BaseUploader:
         if not self.url:
             raise ValueError("There is no upload URL to delete.")
         # If the answer is lost, upload() must ask the server for the offset.
-        self.offset = 0
         self._offset_unknown = True
         resp = self.session.delete(
             self.url,
@@ -332,7 +331,7 @@ class BaseUploader:
         raise TusCommunicationError(msg, resp.status_code, resp.content)
 
     def _forget_upload(self):
-        url, self.url = self.url, None
+        url, self.url, self.offset = self.url, None, 0
         if self._length_was_deferred:
             # The length of the deleted upload may differ from that of the next one.
             self.upload_length_deferred = True

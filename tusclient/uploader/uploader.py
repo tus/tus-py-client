@@ -91,7 +91,12 @@ class Uploader(BaseUploader):
             self.offset = 0
             self._offset_unknown = False
 
-        while self.stop_at is None or (self.offset < self.stop_at):
+        while (
+            self.stop_at is None
+            or self.offset < self.stop_at
+            # terminate() failed, so the upload may not exist anymore.
+            or self._offset_unknown
+        ):
             self.upload_chunk()
 
     def upload_chunk(self):
@@ -125,7 +130,7 @@ class Uploader(BaseUploader):
         and you can call this again. Redirects are not followed. Failed requests are retried if `retries` is set.
 
         The server must support the `termination` extension. Do not call this while the
-        upload is still running.
+        upload or another call of this is still running.
 
         :Raises:
             - TusCommunicationError: The server did not confirm that the upload is gone.
@@ -242,7 +247,12 @@ class AsyncUploader(BaseUploader):
             self.offset = 0
             self._offset_unknown = False
 
-        while self.stop_at is None or (self.offset < self.stop_at):
+        while (
+            self.stop_at is None
+            or self.offset < self.stop_at
+            # terminate() failed, so the upload may not exist anymore.
+            or self._offset_unknown
+        ):
             await self.upload_chunk()
 
     async def upload_chunk(self):
