@@ -136,7 +136,7 @@ class BaseUploader:
     }
 
     # The requests module has the same methods as a requests.Session.
-    session: Any = requests
+    session = requests  # type: Any
 
     def __init__(
         self,
