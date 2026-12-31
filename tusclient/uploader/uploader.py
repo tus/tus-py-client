@@ -66,7 +66,6 @@ class Uploader(BaseUploader):
             self.offset = 0
 
         self._do_request()
-        self.offset = int(self.request.response_headers.get("upload-offset"))
         if self.upload_length_deferred and self.request.stream_eof:
             self.stop_at = self.offset
 
@@ -98,6 +97,8 @@ class Uploader(BaseUploader):
             _verify_upload(self.request)
         except TusUploadFailed as error:
             self._retry_or_cry(error)
+        else:
+            self.offset = int(self.request.response_headers.get("upload-offset"))
 
     def _retry_or_cry(self, error):
         if self.retries > self._retried:
@@ -109,7 +110,10 @@ class Uploader(BaseUploader):
             except TusCommunicationError as err:
                 self._retry_or_cry(err)
             else:
-                self._do_request()
+                # Only the response may have been lost. Some servers reject a
+                # PATCH request for an upload which is already complete.
+                if self.stop_at is None or self.offset < self.stop_at:
+                    self._do_request()
         else:
             raise error
 
@@ -152,7 +156,6 @@ class AsyncUploader(BaseUploader):
             self.offset = 0
 
         await self._do_request()
-        self.offset = int(self.request.response_headers.get("upload-offset"))
         if self.upload_length_deferred and self.request.stream_eof:
             self.stop_at = self.offset
 
@@ -199,6 +202,8 @@ class AsyncUploader(BaseUploader):
             _verify_upload(self.request)
         except TusUploadFailed as error:
             await self._retry_or_cry(error)
+        else:
+            self.offset = int(self.request.response_headers.get("upload-offset"))
 
     async def _retry_or_cry(self, error):
         if self.retries > self._retried:
@@ -210,6 +215,9 @@ class AsyncUploader(BaseUploader):
             except TusCommunicationError as err:
                 await self._retry_or_cry(err)
             else:
-                await self._do_request()
+                # Only the response may have been lost. Some servers reject a
+                # PATCH request for an upload which is already complete.
+                if self.stop_at is None or self.offset < self.stop_at:
+                    await self._do_request()
         else:
             raise error

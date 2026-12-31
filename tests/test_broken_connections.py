@@ -3,6 +3,7 @@ import io
 import unittest
 from unittest import mock
 
+import aiohttp
 import pytest
 import requests
 import responses
@@ -90,3 +91,33 @@ class BrokenConnectionTest(unittest.TestCase):
             uploader = self.client.async_uploader(file_stream=io.BytesIO(b"hello"))
             with pytest.raises(exceptions.TusCommunicationError, match="timed out"):
                 asyncio.run(uploader.upload())
+
+    @responses.activate
+    def test_lost_response_of_finished_upload(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, body=requests.exceptions.ConnectionError("cut"))
+        responses.head(URL, headers={"upload-offset": "5"})
+        responses.patch(URL, status=403)
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"), retries=1, retry_delay=0
+        )
+        uploader.upload()
+
+        self.assertEqual(uploader.offset, 5)
+        self.assertEqual(responses.calls[-1].request.method, "HEAD")
+
+    @responses.activate
+    def test_async_lost_response_of_finished_upload(self):
+        responses.head(URL, headers={"upload-offset": "5"})
+        with aioresponses() as resps:
+            resps.post(SERVER, headers={"location": URL})
+            resps.patch(URL, exception=aiohttp.ServerDisconnectedError())
+            resps.patch(URL, status=403)
+
+            uploader = self.client.async_uploader(
+                file_stream=io.BytesIO(b"hello"), retries=1, retry_delay=0
+            )
+            asyncio.run(uploader.upload())
+
+        self.assertEqual(uploader.offset, 5)
