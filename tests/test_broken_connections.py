@@ -1,0 +1,28 @@
+import unittest
+from unittest import mock
+
+import pytest
+import requests
+import responses
+
+from tusclient import client, exceptions
+
+SERVER = "http://127.0.0.1/files/"
+URL = SERVER + "upload"
+
+
+class BrokenConnectionTest(unittest.TestCase):
+    def setUp(self):
+        self.client = client.TusClient(SERVER)
+
+    @responses.activate
+    def test_resume_keeps_connection_error_and_stored_url(self):
+        responses.head(URL, body=requests.exceptions.ConnectionError("cut"))
+        storage = mock.Mock()
+        storage.get_item.return_value = URL
+
+        with pytest.raises(exceptions.TusCommunicationError, match="cut"):
+            self.client.uploader(
+                "./LICENSE", store_url=True, url_storage=storage
+            )
+        storage.remove_item.assert_not_called()

@@ -303,6 +303,7 @@ class BaseUploader:
                 # Process case where stored url is no longer valid.
                 if (
                     key
+                    and error.status_code is not None
                     and 400 <= error.status_code <= 499
                     and error.status_code not in special_case_codes
                 ):
