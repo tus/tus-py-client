@@ -313,8 +313,13 @@ class BaseUploader:
                     raise error
 
     def _get_fingerprint(self):
-        with self.get_file_stream() as stream:
+        stream = self.get_file_stream()
+        try:
             return self.fingerprinter.get_fingerprint(stream)
+        finally:
+            # The caller's own stream is still needed for the upload.
+            if stream is not self.file_stream:
+                stream.close()
 
     def set_url(self, url: str):
         """Set the upload URL"""
