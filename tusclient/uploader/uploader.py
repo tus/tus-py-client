@@ -96,6 +96,7 @@ class Uploader(BaseUploader):
             self._resume()
         else:
             self._do_request()
+        self._advance_offset()
         if self.upload_length_deferred and self.request.stream_eof:
             # The server may have stored only a part of the last chunk.
             self._set_final_length(self.request.upload_length)
@@ -214,6 +215,7 @@ class AsyncUploader(BaseUploader):
             await self._resume()
         else:
             await self._do_request()
+        self._advance_offset()
         if self.upload_length_deferred and self.request.stream_eof:
             # The server may have stored only a part of the last chunk.
             self._set_final_length(self.request.upload_length)

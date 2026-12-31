@@ -372,6 +372,16 @@ class BaseUploader:
             key = self._get_fingerprint()
             self.url_storage.set_item(key, url)
 
+    def _advance_offset(self):
+        """
+        Use the offset of the last response, if _do_request() did not do that.
+
+        Before 1.2.0, it did not have to, so subclasses may rely on this.
+        """
+        offset = parse_offset(self.request.response_headers)
+        if offset is not None and self.offset == self.request._offset:
+            self.offset = offset
+
     def _limit_stop_at(self, stop_at: Optional[int]):
         if self.file_size is None:
             return stop_at or None

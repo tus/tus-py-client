@@ -11,6 +11,8 @@ import responses
 from aioresponses import CallbackResult, aioresponses
 
 from tusclient import client, exceptions
+from tusclient.request import TusRequest
+from tusclient.uploader import Uploader
 
 SERVER = "http://127.0.0.1/files/"
 URL = SERVER + "upload"
@@ -458,3 +460,39 @@ class BrokenConnectionTest(unittest.TestCase):
         uploader.upload(stop_at=0)
 
         self.assertEqual(uploader.offset, 5)
+
+    @responses.activate
+    def test_subclass_with_old_do_request(self):
+        # Like pytransloadit 2.1.0, and like this class before 1.2.0.
+        class OldUploader(Uploader):
+            def _do_request(self):
+                self.request = TusRequest(self)
+                try:
+                    self.request.perform()
+                    if self.request.status_code != 204:
+                        raise exceptions.TusUploadFailed("", self.request.status_code)
+                except exceptions.TusUploadFailed as error:
+                    self._retry_or_cry(error)
+
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, status=204, headers={"upload-offset": "2"})
+        responses.patch(URL, body=requests.exceptions.ConnectionError("cut"))
+        responses.head(URL, headers={"upload-offset": "3"})
+        responses.patch(URL, status=204, headers={"upload-offset": "5"})
+        responses.patch(URL, status=204, headers={"upload-offset": "6"})
+        # Ends the test if the offset does not advance.
+        responses.patch(URL, status=500)
+
+        uploader = OldUploader(
+            file_stream=io.BytesIO(b"abcdef"),
+            client=self.client,
+            chunk_size=2,
+            retries=1,
+            retry_delay=0,
+        )
+        uploader.upload()
+
+        self.assertEqual(
+            [c.request.body for c in responses.calls if c.request.method == "PATCH"],
+            [b"ab", b"cd", b"de", b"f"],
+        )
