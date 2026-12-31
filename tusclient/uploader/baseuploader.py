@@ -378,8 +378,11 @@ class BaseUploader:
 
         Before 1.2.0, it did not have to, so subclasses may rely on this.
         """
-        offset = parse_offset(self.request.response_headers)
-        if offset is not None and self.offset == self.request._offset:
+        # The request of a subclass may not have these attributes.
+        offset = parse_offset(getattr(self.request, "response_headers", {}))
+        if offset is not None and self.offset == getattr(
+            self.request, "_offset", self.offset
+        ):
             self.offset = offset
 
     def _limit_stop_at(self, stop_at: Optional[int]):

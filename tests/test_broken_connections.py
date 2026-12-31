@@ -496,3 +496,22 @@ class BrokenConnectionTest(unittest.TestCase):
             [c.request.body for c in responses.calls if c.request.method == "PATCH"],
             [b"ab", b"cd", b"de", b"f"],
         )
+
+    @responses.activate
+    def test_subclass_with_own_request(self):
+        class OwnUploader(Uploader):
+            def _do_request(self):
+                offset = self.offset + 1
+                self.request = mock.Mock(
+                    spec=["response_headers"],
+                    response_headers={"upload-offset": str(offset)},
+                )
+
+        responses.post(SERVER, headers={"location": URL})
+        uploader = OwnUploader(file_stream=io.BytesIO(b"abc"), client=self.client)
+        uploader.upload()
+        self.assertEqual(uploader.offset, 3)
+
+        uploader.request = object()
+        uploader._advance_offset()
+        self.assertEqual(uploader.offset, 3)
