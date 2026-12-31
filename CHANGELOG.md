@@ -1,3 +1,14 @@
+### 1.2.0 / 2026-12-31
+
+- Add support for uploads whose length is not known in advance (`upload_length_deferred`) by @Deimvis in https://github.com/tus/tus-py-client/pull/96
+- Add support for different checksum algorithms by @ferhatelmas in https://github.com/tus/tus-py-client/pull/116
+- Add the `session` option, to use your own `requests.Session` in `Uploader`, and keep credentials of the server URL for absolute upload URLs, by @kvz in https://github.com/tus/tus-py-client/pull/120
+- Fix resuming after a lost connection, also if `upload()` is called again after a failure, by @kvz in https://github.com/tus/tus-py-client/pull/117
+- Fix endless loops, and uploads with a deferred length that could not be finished or were cut off, by @kvz in https://github.com/tus/tus-py-client/pull/119
+- Start a new upload if the server no longer has the upload of a stored URL by @pandabear in https://github.com/tus/tus-py-client/pull/105
+
+Errors to be aware of: `AsyncUploader` now raises `TusUploadFailed` or `TusCommunicationError` after a timeout instead of `asyncio.TimeoutError`, as `Uploader` already did. An upload that makes no progress now raises `TusUploadFailed`.
+
 ### 1.1.0 / 2024-11-29
 
 - Add support for specifying client certificates for TLS by @quality-leftovers in [#85](https://github.com/tus/tus-py-client/pulls/85)
