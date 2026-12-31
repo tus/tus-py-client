@@ -363,6 +363,8 @@ class BaseUploader:
         Credentials in the server URL are kept if the upload is on the same
         server, no matter if the location is relative or absolute.
         """
+        # A new upload can get the URL of an old one.
+        self._known_length = (None, None)
         url = urljoin(self.client.url, location)
         server, upload = urlsplit(self.client.url), urlsplit(url)
         host = server.netloc.rpartition("@")[2]
@@ -373,8 +375,6 @@ class BaseUploader:
     def set_url(self, url: str):
         """Set the upload URL"""
         self.url = url
-        # A new upload can get the URL of an old one.
-        self._known_length = (None, None)
         if self.store_url and self.url_storage:
             key = self._get_fingerprint()
             self.url_storage.set_item(key, url)

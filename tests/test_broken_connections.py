@@ -521,6 +521,8 @@ class BrokenConnectionTest(unittest.TestCase):
             resps.head(URL, headers=headers)
             create = self.client.async_uploader if is_async else self.client.uploader
             uploader = create(file_stream=io.BytesIO(b"hello"), url=URL)
+            # Saving the URL again must not change the result.
+            uploader.set_url(uploader.url)
             # There is nothing to send, so other requests are not mocked.
             result = uploader.upload(**kwargs)
             if is_async:
