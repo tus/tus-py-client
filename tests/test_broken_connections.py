@@ -121,3 +121,32 @@ class BrokenConnectionTest(unittest.TestCase):
             asyncio.run(uploader.upload())
 
         self.assertEqual(uploader.offset, 5)
+
+    @responses.activate
+    def test_upload_again_after_failure(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, body=requests.exceptions.ConnectionError("cut"))
+        responses.head(URL, headers={"upload-offset": "2"})
+        responses.patch(URL, headers={"upload-offset": "5"})
+
+        uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"))
+        with pytest.raises(exceptions.TusUploadFailed):
+            uploader.upload()
+        uploader.upload()
+
+        self.assertEqual(responses.calls[-1].request.headers["upload-offset"], "2")
+        self.assertEqual(responses.calls[-1].request.body, b"llo")
+
+    @responses.activate
+    def test_async_upload_again_after_finished_upload(self):
+        responses.head(URL, headers={"upload-offset": "5"})
+        with aioresponses() as resps:
+            resps.post(SERVER, headers={"location": URL})
+            resps.patch(URL, exception=aiohttp.ServerDisconnectedError())
+
+            uploader = self.client.async_uploader(file_stream=io.BytesIO(b"hello"))
+            with pytest.raises(exceptions.TusUploadFailed):
+                asyncio.run(uploader.upload())
+            asyncio.run(uploader.upload())
+
+        self.assertEqual(uploader.offset, 5)

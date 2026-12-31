@@ -197,6 +197,7 @@ class BaseUploader:
         self.retries = retries
         self.request = None
         self._retried = 0
+        self._offset_unknown = False
         self.retry_delay = retry_delay
         self.upload_checksum = upload_checksum
         self.upload_length_deferred = upload_length_deferred
