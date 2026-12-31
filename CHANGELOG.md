@@ -1,3 +1,10 @@
+### 1.4.0 / 2026-12-31
+
+- Add the `timeout` option to `Uploader`. Without it, a server that accepts the connection but never answers blocks the uploader forever. It limits how long the connection may be silent, not how long an upload takes. With `AsyncUploader`, the request for the offset now stops after 5 minutes of silence.
+- Raise `TusUploadFailed` if nothing is left to send, but the server expects a bigger file. This happens if `url` belongs to the upload of a different file. Before, `upload()` returned as if the file was uploaded.
+
+If you upload a file that is still growing to such a `url`, `upload()` now also raises this error when everything written so far is sent.
+
 ### 1.3.0 / 2026-12-31
 
 - With `store_url=True`, recognise a file by its path, the time of its last change and the server too, not only by its size and first 64 KB. Before, a different file with the same size and the same start was reported as uploaded, but it was never sent. The same happened if one storage was used for two servers.

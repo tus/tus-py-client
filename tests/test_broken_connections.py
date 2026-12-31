@@ -515,3 +515,56 @@ class BrokenConnectionTest(unittest.TestCase):
         uploader.request = object()
         uploader._advance_offset()
         self.assertEqual(uploader.offset, 3)
+
+    def upload_to_url(self, is_async, headers, **kwargs):
+        with responses.RequestsMock() as resps:
+            resps.head(URL, headers=headers)
+            create = self.client.async_uploader if is_async else self.client.uploader
+            uploader = create(file_stream=io.BytesIO(b"hello"), url=URL)
+            # Saving the URL again must not change the result.
+            uploader.set_url(uploader.url)
+            # There is nothing to send, so other requests are not mocked.
+            result = uploader.upload(**kwargs)
+            if is_async:
+                asyncio.run(result)
+
+    def test_url_of_bigger_upload(self):
+        for is_async in (False, True):
+            for offset in ("5", "7", "9"):
+                with self.subTest(is_async=is_async, offset=offset):
+                    headers = {"upload-offset": offset, "upload-length": "9"}
+                    with pytest.raises(exceptions.TusUploadFailed, match="9 bytes"):
+                        self.upload_to_url(is_async, headers)
+
+    def test_url_of_finished_upload(self):
+        for is_async in (False, True):
+            for headers in (
+                {"upload-length": "5"},
+                {},
+                {"upload-defer-length": "1"},
+                {"upload-length": "9", "upload-defer-length": "1"},
+                {"upload-length": "invalid"},
+            ):
+                with self.subTest(is_async=is_async, headers=headers):
+                    headers = dict(headers, **{"upload-offset": "5"})
+                    self.upload_to_url(is_async, headers)
+                    self.upload_to_url(is_async, headers, stop_at=3)
+
+    def test_new_upload_after_url_of_bigger_upload(self):
+        # The server may use the URL of the old upload again.
+        for new_url in (URL, URL + "2"):
+            with self.subTest(new_url=new_url), responses.RequestsMock() as resps:
+                resps.head(URL, headers={"upload-offset": "7", "upload-length": "9"})
+                resps.post(SERVER, headers={"location": new_url})
+                resps.patch(new_url, headers={"upload-offset": "5"})
+
+                uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"), url=URL)
+                self.assertEqual(uploader.offset, 7)
+                with pytest.raises(exceptions.TusUploadFailed, match="different file"):
+                    uploader.upload()
+                uploader.url = None
+                uploader.upload()
+                uploader.upload()
+
+                self.assertEqual(resps.calls[-1].request.body, b"hello")
+                self.assertEqual(uploader.offset, 5)
