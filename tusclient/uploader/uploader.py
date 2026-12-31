@@ -47,11 +47,24 @@ class Uploader(BaseUploader):
             hooks or authentication. The uploader does not close it.
             Its `verify` setting is used unless `verify_tls_cert` is False or
             the path of a CA bundle.
+        - timeout (Optional[float]):
+            How long (in seconds) the connection may be silent before a request fails. PATCH requests are then
+            retried if `retries` is set. This does not limit how long an upload takes. It must be longer than the
+            server needs to answer after it received a chunk, and than the connection needs to send a few MB, because
+            the system buffers data. Without it, requests wait forever, unless the session has its own timeout.
     """
 
-    def __init__(self, *args, session: Optional[requests.Session] = None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        session: Optional[requests.Session] = None,
+        timeout: Optional[float] = None,
+        **kwargs
+    ):
         if session is not None:
             self.session = session
+        if timeout is not None:
+            self._requests_timeout = {"timeout": timeout}
         super().__init__(*args, **kwargs)
 
     def upload(self, stop_at: Optional[int] = None):
@@ -116,6 +129,7 @@ class Uploader(BaseUploader):
             # Also read the response if the session has stream=True. Otherwise,
             # it could block the connection for the next request.
             stream=False,
+            **self._requests_timeout
         )
         url = resp.headers.get("location")
         if url is None:
@@ -166,6 +180,9 @@ class Uploader(BaseUploader):
 
 
 class AsyncUploader(BaseUploader):
+    # The default of aiohttp, which sends the other requests.
+    _requests_timeout = {"timeout": 300}
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
