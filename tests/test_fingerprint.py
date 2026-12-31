@@ -1,4 +1,6 @@
 import io
+import os
+import tempfile
 import unittest
 
 from parametrize import parametrize
@@ -45,4 +47,50 @@ class FileStorageTest(unittest.TestCase):
             self.assertNotEqual(
                 self.fingerprinter.get_fingerprint(buff),
                 self.fingerprinter.get_fingerprint(f)
+            )
+
+
+class UploadFingerprintTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = os.path.join(directory.name, "file.bin")
+        self.write(self.path, b"a" * 70000, 1)
+
+    def write(self, path, content, mtime):
+        with open(path, "wb") as f:
+            f.write(content)
+        os.utime(path, (mtime, mtime))
+
+    def get(self, path, endpoint="https://example.com/files/"):
+        with open(path, "rb") as f:
+            return fingerprint.UploadFingerprint(endpoint).get_fingerprint(f)
+
+    def test_same_file(self):
+        relative = os.path.join(os.path.dirname(self.path), ".", "file.bin")
+        self.assertEqual(self.get(self.path), self.get(relative))
+
+    def test_changed_after_first_block(self):
+        before = self.get(self.path)
+        self.write(self.path, b"a" * 69999 + b"b", 2)
+        self.assertNotEqual(before, self.get(self.path))
+
+    def test_other_path(self):
+        self.write(self.path + "2", b"a" * 70000, 1)
+        self.assertNotEqual(self.get(self.path), self.get(self.path + "2"))
+
+    def test_endpoint(self):
+        self.assertNotEqual(
+            self.get(self.path), self.get(self.path, "https://other.example/files/")
+        )
+        self.assertEqual(
+            self.get(self.path), self.get(self.path, "https://u:p@example.com/files/")
+        )
+
+    def test_streams_without_path(self):
+        fingerprinter = fingerprint.UploadFingerprint("https://example.com/files/")
+        with os.fdopen(os.open(self.path, os.O_RDONLY), "rb") as f:
+            self.assertEqual(
+                fingerprinter.get_fingerprint(f),
+                fingerprinter.get_fingerprint(io.BytesIO(b"a" * 70000)),
             )

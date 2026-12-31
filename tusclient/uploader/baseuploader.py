@@ -91,8 +91,10 @@ class BaseUploader:
         - fingerprinter (<tusclient.fingerprint.interface.Fingerprint>):
             An implementation of <tusclient.fingerprint.interface.Fingerprint> which is an API to generate
             a unique fingerprint for the uploaded file. This is used for url storage when resumability is enabled.
-            if store_url is set to true, the default fingerprint module (<tusclient.fingerprint.fingerprint.Fingerprint>)
+            if store_url is set to true, the default fingerprint module (<tusclient.fingerprint.fingerprint.UploadFingerprint>)
             would be used. But you can set your own custom fingerprint module by passing it to the constructor.
+            Use <tusclient.fingerprint.fingerprint.Fingerprint> to also recognise files that were moved or copied. It
+            mixes up different files with the same size and the same first 64 KB.
         - upload_checksum (bool):
             Whether or not to supply the Upload-Checksum header along with each
             chunk. Defaults to False.
@@ -194,7 +196,9 @@ class BaseUploader:
         self.metadata_encoding = metadata_encoding
         self.store_url = store_url
         self.url_storage = url_storage
-        self.fingerprinter = fingerprinter or fingerprint.Fingerprint()
+        self.fingerprinter = fingerprinter or fingerprint.UploadFingerprint(
+            client.url if client else ""
+        )
         self.offset = 0
         self.url = None
         self.__init_url_and_offset(url)
