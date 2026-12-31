@@ -64,15 +64,12 @@ class Uploader(BaseUploader):
         if not self.url:
             self.set_url(self.create_url())
             self.offset = 0
-        elif self._offset_unknown:
-            # The last request was interrupted, but the server may have stored
-            # some of its data.
-            self.offset = self.get_offset()
             self._offset_unknown = False
-            if self.stop_at is not None and self.offset >= self.stop_at:
-                return
 
-        self._do_request()
+        if self._offset_unknown:
+            self._resume()
+        else:
+            self._do_request()
         if self.upload_length_deferred and self.request.stream_eof:
             self.stop_at = self.offset
 
@@ -109,21 +106,30 @@ class Uploader(BaseUploader):
             self.offset = int(self.request.response_headers.get("upload-offset"))
             self._offset_unknown = False
 
+    def _resume(self):
+        """
+        Continue after an interrupted request, of which the server may have
+        stored some data.
+        """
+        try:
+            self.offset = self.get_offset()
+        except TusCommunicationError as err:
+            self._retry_or_cry(
+                TusUploadFailed(str(err), err.status_code, err.response_content)
+            )
+        else:
+            self._offset_unknown = False
+            # Only the response may have been lost. Some servers reject a
+            # PATCH request for an upload which is already complete.
+            if self.stop_at is None or self.offset < self.stop_at:
+                self._do_request()
+
     def _retry_or_cry(self, error):
         if self.retries > self._retried:
             time.sleep(self.retry_delay)
 
             self._retried += 1
-            try:
-                self.offset = self.get_offset()
-            except TusCommunicationError as err:
-                self._retry_or_cry(err)
-            else:
-                self._offset_unknown = False
-                # Only the response may have been lost. Some servers reject a
-                # PATCH request for an upload which is already complete.
-                if self.stop_at is None or self.offset < self.stop_at:
-                    self._do_request()
+            self._resume()
         else:
             raise error
 
@@ -169,15 +175,12 @@ class AsyncUploader(BaseUploader):
         if not self.url:
             self.set_url(await self.create_url())
             self.offset = 0
-        elif self._offset_unknown:
-            # The last request was interrupted, but the server may have stored
-            # some of its data.
-            self.offset = await self._get_offset_in_thread()
             self._offset_unknown = False
-            if self.stop_at is not None and self.offset >= self.stop_at:
-                return
 
-        await self._do_request()
+        if self._offset_unknown:
+            await self._resume()
+        else:
+            await self._do_request()
         if self.upload_length_deferred and self.request.stream_eof:
             self.stop_at = self.offset
 
@@ -229,20 +232,29 @@ class AsyncUploader(BaseUploader):
             self.offset = int(self.request.response_headers.get("upload-offset"))
             self._offset_unknown = False
 
+    async def _resume(self):
+        """
+        Continue after an interrupted request, of which the server may have
+        stored some data.
+        """
+        try:
+            self.offset = await self._get_offset_in_thread()
+        except TusCommunicationError as err:
+            await self._retry_or_cry(
+                TusUploadFailed(str(err), err.status_code, err.response_content)
+            )
+        else:
+            self._offset_unknown = False
+            # Only the response may have been lost. Some servers reject a
+            # PATCH request for an upload which is already complete.
+            if self.stop_at is None or self.offset < self.stop_at:
+                await self._do_request()
+
     async def _retry_or_cry(self, error):
         if self.retries > self._retried:
             await asyncio.sleep(self.retry_delay)
 
             self._retried += 1
-            try:
-                self.offset = await self._get_offset_in_thread()
-            except TusCommunicationError as err:
-                await self._retry_or_cry(err)
-            else:
-                self._offset_unknown = False
-                # Only the response may have been lost. Some servers reject a
-                # PATCH request for an upload which is already complete.
-                if self.stop_at is None or self.offset < self.stop_at:
-                    await self._do_request()
+            await self._resume()
         else:
             raise error

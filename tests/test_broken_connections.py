@@ -173,3 +173,61 @@ class BrokenConnectionTest(unittest.TestCase):
             resps.post(SERVER, headers={"location": URL})
             resps.patch(URL, exception=aiohttp.ServerDisconnectedError())
             asyncio.run(upload())
+
+    @responses.activate
+    def test_offset_of_failed_head_is_ignored(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, body=requests.exceptions.ConnectionError("cut"))
+        responses.head(URL, status=500, headers={"upload-offset": "5"})
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"), retries=1, retry_delay=0
+        )
+        with pytest.raises(exceptions.TusUploadFailed, match="status 500"):
+            uploader.upload()
+
+    @responses.activate
+    def test_upload_again_uses_retries(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, body=requests.exceptions.ConnectionError("cut"))
+        responses.head(URL, body=requests.exceptions.ConnectionError("cut"))
+        responses.head(URL, body=requests.exceptions.ConnectionError("cut"))
+        responses.head(URL, headers={"upload-offset": "2"})
+        responses.patch(URL, headers={"upload-offset": "5"})
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"), retries=1, retry_delay=0
+        )
+        with pytest.raises(exceptions.TusUploadFailed):
+            uploader.upload()
+        uploader.upload()
+
+        self.assertEqual(uploader.offset, 5)
+
+    @responses.activate
+    def test_async_upload_again_uses_retries(self):
+        responses.head(URL, body=requests.exceptions.ConnectionError("cut"))
+        responses.head(URL, body=requests.exceptions.ConnectionError("cut"))
+        responses.head(URL, headers={"upload-offset": "2"})
+        with aioresponses() as resps:
+            resps.post(SERVER, headers={"location": URL})
+            resps.patch(URL, exception=aiohttp.ServerDisconnectedError())
+            resps.patch(URL, headers={"upload-offset": "5"})
+
+            uploader = self.client.async_uploader(
+                file_stream=io.BytesIO(b"hello"), retries=1, retry_delay=0
+            )
+            with pytest.raises(exceptions.TusUploadFailed):
+                asyncio.run(uploader.upload())
+            asyncio.run(uploader.upload())
+
+        self.assertEqual(uploader.offset, 5)
+
+    @responses.activate
+    def test_offset_follows_redirects(self):
+        responses.head(URL, status=307, headers={"location": URL + "2"})
+        responses.head(URL + "2", headers={"upload-offset": "2"})
+
+        uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"), url=URL)
+
+        self.assertEqual(uploader.offset, 2)
