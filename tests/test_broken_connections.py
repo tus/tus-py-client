@@ -302,3 +302,15 @@ class BrokenConnectionTest(unittest.TestCase):
 
         with pytest.raises(exceptions.TusCommunicationError, match="status 307"):
             self.client.uploader(file_stream=io.BytesIO(b"hello"), url=URL)
+
+    @responses.activate
+    def test_stop_at_beyond_end_of_file(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, headers={"upload-offset": "5"})
+        # Ends the test if the uploader does not stop by itself.
+        responses.patch(URL, status=500)
+
+        uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"))
+        uploader.upload(stop_at=1000)
+
+        self.assertEqual(uploader.offset, 5)

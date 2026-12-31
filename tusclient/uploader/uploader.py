@@ -39,7 +39,7 @@ class Uploader(BaseUploader):
                 Determines at what offset value the upload should stop. If not specified this
                 defaults to the file size.
         """
-        self.stop_at = stop_at or self.file_size
+        self.stop_at = self._limit_stop_at(stop_at)
 
         if not self.url:
             # Ensure the POST request is performed even for empty files.
@@ -156,7 +156,7 @@ class AsyncUploader(BaseUploader):
                 Determines at what offset value the upload should stop. If not specified this
                 defaults to the file size.
         """
-        self.stop_at = stop_at or self.file_size
+        self.stop_at = self._limit_stop_at(stop_at)
 
         if not self.url:
             self.set_url(await self.create_url())
