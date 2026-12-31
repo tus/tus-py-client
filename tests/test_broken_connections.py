@@ -1,3 +1,4 @@
+import asyncio
 import io
 import unittest
 from unittest import mock
@@ -5,6 +6,7 @@ from unittest import mock
 import pytest
 import requests
 import responses
+from aioresponses import aioresponses
 
 from tusclient import client, exceptions
 
@@ -42,3 +44,26 @@ class BrokenConnectionTest(unittest.TestCase):
 
         self.assertEqual(responses.calls[-1].request.body, b"hello")
         self.assertEqual(storage.set_item.call_args[0][1], URL)
+
+    @responses.activate
+    def test_missing_upload_offset_is_retried(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, status=200)
+        responses.head(URL, headers={"upload-offset": "2"})
+        responses.patch(URL, headers={"upload-offset": "5"})
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"), retries=1, retry_delay=0
+        )
+        uploader.upload()
+
+        self.assertEqual(responses.calls[-1].request.body, b"llo")
+
+    def test_async_missing_upload_offset(self):
+        with aioresponses() as resps:
+            resps.post(SERVER, headers={"location": URL})
+            resps.patch(URL, status=200)
+
+            uploader = self.client.async_uploader(file_stream=io.BytesIO(b"hello"))
+            with pytest.raises(exceptions.TusUploadFailed, match="Upload-Offset"):
+                asyncio.run(uploader.upload())
