@@ -8,7 +8,7 @@ import aiohttp
 import pytest
 import requests
 import responses
-from aioresponses import aioresponses
+from aioresponses import CallbackResult, aioresponses
 
 from tusclient import client, exceptions
 
@@ -314,3 +314,26 @@ class BrokenConnectionTest(unittest.TestCase):
         uploader.upload(stop_at=1000)
 
         self.assertEqual(uploader.offset, 5)
+
+    def test_async_upload_length_deferred(self):
+        lengths = []
+
+        def patch(_url, headers, **_kwargs):
+            lengths.append(headers.get("upload-length"))
+            offset = min(int(headers["upload-offset"]) + 3, 5)
+            return CallbackResult(status=204, headers={"upload-offset": str(offset)})
+
+        with aioresponses() as resps:
+            resps.post(SERVER, headers={"location": URL})
+            # A third request fails, because it is not mocked.
+            resps.patch(URL, callback=patch)
+            resps.patch(URL, callback=patch)
+
+            uploader = self.client.async_uploader(
+                file_stream=io.BytesIO(b"hello"),
+                chunk_size=3,
+                upload_length_deferred=True,
+            )
+            asyncio.run(uploader.upload())
+
+        self.assertEqual(lengths, [None, "5"])

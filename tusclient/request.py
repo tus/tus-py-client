@@ -122,7 +122,10 @@ class AsyncTusRequest(BaseTusRequest):
         Perform actual request.
         """
         chunk = self.file.read(self._content_length)
+        stream_eof = len(chunk) < self._content_length
         self.add_checksum(chunk)
+        if stream_eof and self._upload_length_deferred:
+            self._request_headers["upload-length"] = str(self._offset + len(chunk))
         try:
             ssl_ctx = ssl.create_default_context()
             if (self.client_cert is not None):
@@ -141,6 +144,7 @@ class AsyncTusRequest(BaseTusRequest):
                         k.lower(): v for k, v in resp.headers.items()
                     }
                     self.response_content = await resp.content.read()
+                    self.stream_eof = stream_eof
         except aiohttp.ClientError as error:
             raise TusUploadFailed(error)
         except asyncio.TimeoutError as error:
