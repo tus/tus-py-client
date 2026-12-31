@@ -24,6 +24,12 @@ def catch_requests_error(func):
     return _wrapper
 
 
+def parse_offset(headers):
+    """Return the value of the Upload-Offset header, or None if it is not valid."""
+    value = str(headers.get("upload-offset")).strip()
+    return int(value) if value.isdecimal() else None
+
+
 class BaseTusRequest:
     """
     Http Request Abstraction.

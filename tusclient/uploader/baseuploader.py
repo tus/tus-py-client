@@ -10,7 +10,7 @@ import zlib
 import requests
 
 from tusclient.exceptions import TusCommunicationError
-from tusclient.request import TusRequest, catch_requests_error
+from tusclient.request import TusRequest, catch_requests_error, parse_offset
 from tusclient.fingerprint import fingerprint, interface
 from tusclient.storage.interface import Storage
 
@@ -239,7 +239,6 @@ class BaseUploader:
         """The client certificate used for the configured client"""
         return self.client.client_cert if self.client is not None else None
 
-    @catch_requests_error
     def get_offset(self):
         """
         Return offset from tus server.
@@ -247,21 +246,25 @@ class BaseUploader:
         This is different from the instance attribute 'offset' because this makes an
         http request to the tus server to retrieve the offset.
         """
+        return self._request_offset(self.get_headers())
+
+    @catch_requests_error
+    def _request_offset(self, headers):
         resp = requests.head(
             self.url,
-            headers=self.get_headers(),
+            headers=headers,
             verify=self.verify_tls_cert,
             cert=self.client_cert,
             # Like for PATCH requests. This is not the default for HEAD.
             allow_redirects=True,
         )
-        offset = str(resp.headers.get("upload-offset"))
-        if not resp.ok or not offset.isdecimal():
+        offset = parse_offset(resp.headers)
+        if offset is None or not 200 <= resp.status_code < 300:
             msg = "Attempt to retrieve offset fails with status {}".format(
                 resp.status_code
             )
             raise TusCommunicationError(msg, resp.status_code, resp.content)
-        return int(offset)
+        return offset
 
     def encode_metadata(self):
         """

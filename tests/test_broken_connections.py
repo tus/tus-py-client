@@ -1,5 +1,4 @@
 import asyncio
-import contextvars
 import io
 import threading
 import unittest
@@ -162,12 +161,12 @@ class BrokenConnectionTest(unittest.TestCase):
             loop = asyncio.get_event_loop()
             other_task_ran = threading.Event()
 
-            def get_offset():
+            def request_offset(headers):
                 loop.call_soon_threadsafe(other_task_ran.set)
                 self.assertTrue(other_task_ran.wait(5))
                 return 5
 
-            uploader.get_offset = get_offset
+            uploader._request_offset = request_offset
             await uploader.upload()
 
         with aioresponses() as resps:
@@ -265,20 +264,41 @@ class BrokenConnectionTest(unittest.TestCase):
             ["POST", "PATCH", "POST", "PATCH"],
         )
 
-    def test_async_retry_keeps_context(self):
-        tenant = contextvars.ContextVar("tenant")
+    @responses.activate
+    def test_async_retry_builds_headers_on_same_thread(self):
+        responses.head(URL, headers={"upload-offset": "5"})
         uploader = self.client.async_uploader(
             file_stream=io.BytesIO(b"hello"), retries=1, retry_delay=0
         )
-        uploader.get_offset = lambda: len(tenant.get())
+        threads = []
+        get_headers = uploader.get_headers
 
-        async def upload():
-            tenant.set("hello")
-            await uploader.upload()
+        def get_headers_with_thread():
+            threads.append(threading.current_thread())
+            return get_headers()
 
+        uploader.get_headers = get_headers_with_thread
         with aioresponses() as resps:
             resps.post(SERVER, headers={"location": URL})
             resps.patch(URL, exception=aiohttp.ServerDisconnectedError())
-            asyncio.run(upload())
+            asyncio.run(uploader.upload())
 
         self.assertEqual(uploader.offset, 5)
+        self.assertEqual(set(threads), {threading.current_thread()})
+
+    @responses.activate
+    def test_offset_with_whitespace(self):
+        responses.head(URL, headers={"upload-offset": "2 "})
+        responses.patch(URL, headers={"upload-offset": "5 "})
+
+        uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"), url=URL)
+        uploader.upload()
+
+        self.assertEqual(uploader.offset, 5)
+
+    @responses.activate
+    def test_offset_of_unresolved_redirect_is_ignored(self):
+        responses.head(URL, status=307, headers={"upload-offset": "5"})
+
+        with pytest.raises(exceptions.TusCommunicationError, match="status 307"):
+            self.client.uploader(file_stream=io.BytesIO(b"hello"), url=URL)
