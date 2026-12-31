@@ -337,3 +337,42 @@ class BrokenConnectionTest(unittest.TestCase):
             asyncio.run(uploader.upload())
 
         self.assertEqual(lengths, [None, "5"])
+
+    @responses.activate
+    def test_deferred_length_is_not_sent_again_after_cut(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, body=requests.exceptions.ConnectionError("cut"))
+        responses.head(URL, headers={"upload-offset": "2", "upload-length": "5"})
+        responses.patch(URL, headers={"upload-offset": "5"})
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"),
+            upload_length_deferred=True,
+            retries=1,
+            retry_delay=0,
+        )
+        uploader.upload()
+
+        patches = [c.request for c in responses.calls if c.request.method == "PATCH"]
+        self.assertEqual(
+            [(p.headers.get("upload-length"), p.body) for p in patches],
+            [("5", b"hello"), (None, b"llo")],
+        )
+
+    @responses.activate
+    def test_length_zero_of_deferred_upload_is_ignored(self):
+        responses.head(
+            URL,
+            headers={
+                "upload-offset": "0",
+                "upload-length": "0",
+                "upload-defer-length": "1",
+            },
+        )
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"), url=URL, upload_length_deferred=True
+        )
+
+        self.assertTrue(uploader.upload_length_deferred)
+        self.assertIsNone(uploader.stop_at)
