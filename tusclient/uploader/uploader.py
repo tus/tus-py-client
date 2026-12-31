@@ -1,6 +1,7 @@
 from typing import Optional
 import time
 import asyncio
+import contextvars
 from urllib.parse import urljoin
 
 import requests
@@ -15,9 +16,7 @@ from tusclient.request import TusRequest, AsyncTusRequest, catch_requests_error
 
 def _verify_upload(request: TusRequest):
     if 200 <= request.status_code < 300:
-        try:
-            int(request.response_headers.get("upload-offset"))
-        except (TypeError, ValueError):
+        if not str(request.response_headers.get("upload-offset")).isdecimal():
             raise TusUploadFailed(
                 "Response has no valid Upload-Offset header",
                 request.status_code,
@@ -49,6 +48,7 @@ class Uploader(BaseUploader):
             # only the POST request needs to be performed.
             self.set_url(self.create_url())
             self.offset = 0
+            self._offset_unknown = False
 
         while self.stop_at is None or (self.offset < self.stop_at):
             self.upload_chunk()
@@ -115,7 +115,7 @@ class Uploader(BaseUploader):
             self.offset = self.get_offset()
         except TusCommunicationError as err:
             self._retry_or_cry(
-                TusUploadFailed(str(err), err.status_code, err.response_content)
+                TusUploadFailed(err.args[0], err.status_code, err.response_content)
             )
         else:
             self._offset_unknown = False
@@ -141,7 +141,8 @@ class AsyncUploader(BaseUploader):
     async def _get_offset_in_thread(self):
         # get_offset() blocks, so it must not run on the event loop.
         loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, self.get_offset)
+        context = contextvars.copy_context()
+        return await loop.run_in_executor(None, context.run, self.get_offset)
 
     async def upload(self, stop_at: Optional[int] = None):
         """
@@ -160,6 +161,7 @@ class AsyncUploader(BaseUploader):
         if not self.url:
             self.set_url(await self.create_url())
             self.offset = 0
+            self._offset_unknown = False
 
         while self.stop_at is None or (self.offset < self.stop_at):
             await self.upload_chunk()
@@ -241,7 +243,7 @@ class AsyncUploader(BaseUploader):
             self.offset = await self._get_offset_in_thread()
         except TusCommunicationError as err:
             await self._retry_or_cry(
-                TusUploadFailed(str(err), err.status_code, err.response_content)
+                TusUploadFailed(err.args[0], err.status_code, err.response_content)
             )
         else:
             self._offset_unknown = False

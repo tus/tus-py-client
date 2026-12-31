@@ -255,8 +255,8 @@ class BaseUploader:
             # Like for PATCH requests. This is not the default for HEAD.
             allow_redirects=True,
         )
-        offset = resp.headers.get("upload-offset")
-        if offset is None or not resp.ok:
+        offset = str(resp.headers.get("upload-offset"))
+        if not resp.ok or not offset.isdecimal():
             msg = "Attempt to retrieve offset fails with status {}".format(
                 resp.status_code
             )

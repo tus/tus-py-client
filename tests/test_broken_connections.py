@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import io
 import threading
 import unittest
@@ -231,3 +232,53 @@ class BrokenConnectionTest(unittest.TestCase):
         uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"), url=URL)
 
         self.assertEqual(uploader.offset, 2)
+
+    @responses.activate
+    def test_invalid_offsets(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, headers={"upload-offset": "-1"})
+        responses.head(URL, headers={"upload-offset": "2, 2"})
+        responses.head(URL, headers={"upload-offset": "2"})
+        responses.patch(URL, headers={"upload-offset": "5"})
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"), retries=2, retry_delay=0
+        )
+        uploader.upload()
+
+        self.assertEqual(responses.calls[-1].request.body, b"llo")
+
+    @responses.activate
+    def test_new_upload_after_failure(self):
+        responses.post(SERVER, headers={"location": URL})
+        responses.patch(URL, status=410)
+        responses.patch(URL, headers={"upload-offset": "5"})
+
+        uploader = self.client.uploader(file_stream=io.BytesIO(b"hello"))
+        with pytest.raises(exceptions.TusUploadFailed):
+            uploader.upload()
+        uploader.url = None
+        uploader.upload()
+
+        self.assertEqual(
+            [call.request.method for call in responses.calls],
+            ["POST", "PATCH", "POST", "PATCH"],
+        )
+
+    def test_async_retry_keeps_context(self):
+        tenant = contextvars.ContextVar("tenant")
+        uploader = self.client.async_uploader(
+            file_stream=io.BytesIO(b"hello"), retries=1, retry_delay=0
+        )
+        uploader.get_offset = lambda: len(tenant.get())
+
+        async def upload():
+            tenant.set("hello")
+            await uploader.upload()
+
+        with aioresponses() as resps:
+            resps.post(SERVER, headers={"location": URL})
+            resps.patch(URL, exception=aiohttp.ServerDisconnectedError())
+            asyncio.run(upload())
+
+        self.assertEqual(uploader.offset, 5)
