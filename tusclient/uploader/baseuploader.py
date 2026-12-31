@@ -184,6 +184,7 @@ class BaseUploader:
         self.file_stream = file_stream
         self.file_size = self.get_file_size() if not upload_length_deferred else None
         self.stop_at = self.file_size
+        self.upload_length_deferred = upload_length_deferred
         self.client = client
         self.metadata = metadata or {}
         self.metadata_encoding = metadata_encoding
@@ -200,7 +201,6 @@ class BaseUploader:
         self._offset_unknown = False
         self.retry_delay = retry_delay
         self.upload_checksum = upload_checksum
-        self.upload_length_deferred = upload_length_deferred
         self.__checksum_algorithm_name = checksum_algorithm_name
         self.__checksum_algorithm = checksum_algorithm_impl
 
@@ -264,7 +264,21 @@ class BaseUploader:
                 resp.status_code
             )
             raise TusCommunicationError(msg, resp.status_code, resp.content)
+        length = resp.headers.get("upload-length", "")
+        if (
+            self.upload_length_deferred
+            and "upload-defer-length" not in resp.headers
+            and length.isdecimal()
+        ):
+            # The server got the length from an interrupted request. It may
+            # reject the length if we send it again.
+            self._set_final_length(int(length))
         return offset
+
+    def _set_final_length(self, length: int):
+        self.upload_length_deferred = False
+        self.file_size = length
+        self.stop_at = length if self.stop_at is None else min(self.stop_at, length)
 
     def encode_metadata(self):
         """
@@ -333,6 +347,11 @@ class BaseUploader:
         if self.store_url and self.url_storage:
             key = self._get_fingerprint()
             self.url_storage.set_item(key, url)
+
+    def _limit_stop_at(self, stop_at: Optional[int]):
+        if self.file_size is None:
+            return stop_at or None
+        return min(stop_at or self.file_size, self.file_size)
 
     def get_request_length(self):
         """

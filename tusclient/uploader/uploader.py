@@ -13,11 +13,23 @@ from tusclient.exceptions import TusUploadFailed, TusCommunicationError
 from tusclient.request import TusRequest, AsyncTusRequest, catch_requests_error, parse_offset
 
 
-def _verify_upload(request: TusRequest):
+def _verify_upload(request: TusRequest, old_offset: int):
     if 200 <= request.status_code < 300:
-        if parse_offset(request.response_headers) is None:
+        offset = parse_offset(request.response_headers)
+        if offset is None:
             raise TusUploadFailed(
                 "Response has no valid Upload-Offset header",
+                request.status_code,
+                request.response_content,
+            )
+        if offset < old_offset or (
+            offset == old_offset
+            and request._content_length > 0
+            and request.upload_length is None
+        ):
+            raise TusUploadFailed(
+                "No progress at offset {}: the server stored nothing or the "
+                "file became shorter".format(offset),
                 request.status_code,
                 request.response_content,
             )
@@ -39,7 +51,7 @@ class Uploader(BaseUploader):
                 Determines at what offset value the upload should stop. If not specified this
                 defaults to the file size.
         """
-        self.stop_at = stop_at or self.file_size
+        self.stop_at = self._limit_stop_at(stop_at)
 
         if not self.url:
             # Ensure the POST request is performed even for empty files.
@@ -70,7 +82,8 @@ class Uploader(BaseUploader):
         else:
             self._do_request()
         if self.upload_length_deferred and self.request.stream_eof:
-            self.stop_at = self.offset
+            # The server may have stored only a part of the last chunk.
+            self._set_final_length(self.request.upload_length)
 
     @catch_requests_error
     def create_url(self):
@@ -98,7 +111,7 @@ class Uploader(BaseUploader):
         self._offset_unknown = True
         try:
             self.request.perform()
-            _verify_upload(self.request)
+            _verify_upload(self.request, self.offset)
         except TusUploadFailed as error:
             self._retry_or_cry(error)
         else:
@@ -156,7 +169,7 @@ class AsyncUploader(BaseUploader):
                 Determines at what offset value the upload should stop. If not specified this
                 defaults to the file size.
         """
-        self.stop_at = stop_at or self.file_size
+        self.stop_at = self._limit_stop_at(stop_at)
 
         if not self.url:
             self.set_url(await self.create_url())
@@ -184,7 +197,8 @@ class AsyncUploader(BaseUploader):
         else:
             await self._do_request()
         if self.upload_length_deferred and self.request.stream_eof:
-            self.stop_at = self.offset
+            # The server may have stored only a part of the last chunk.
+            self._set_final_length(self.request.upload_length)
 
     async def create_url(self):
         """
@@ -227,7 +241,7 @@ class AsyncUploader(BaseUploader):
         self._offset_unknown = True
         try:
             await self.request.perform()
-            _verify_upload(self.request)
+            _verify_upload(self.request, self.offset)
         except TusUploadFailed as error:
             await self._retry_or_cry(error)
         else:

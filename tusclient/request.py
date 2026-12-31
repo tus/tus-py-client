@@ -51,6 +51,7 @@ class BaseTusRequest:
         self.response_headers = {}
         self.response_content = None
         self.stream_eof = False
+        self.upload_length = None
         self.verify_tls_cert = bool(uploader.verify_tls_cert)
         self.file = uploader.get_file_stream()
         self.file.seek(uploader.offset)
@@ -67,6 +68,22 @@ class BaseTusRequest:
         self._upload_checksum = uploader.upload_checksum
         self._checksum_algorithm = uploader.checksum_algorithm
         self._checksum_algorithm_name = uploader.checksum_algorithm_name
+
+    def _read_chunk(self):
+        """
+        Read until the chunk is complete or the file ends.
+
+        A single read() may return less, for example of an unbuffered file.
+        """
+        parts = []
+        missing = self._content_length
+        while missing > 0:
+            data = self.file.read(missing)
+            if not data:
+                break
+            parts.append(data)
+            missing -= len(data)
+        return b"".join(parts)
 
     def add_checksum(self, chunk: bytes):
         if self._upload_checksum:
@@ -86,12 +103,13 @@ class TusRequest(BaseTusRequest):
         Perform actual request.
         """
         try:
-            chunk = self.file.read(self._content_length)
+            chunk = self._read_chunk()
             stream_eof = len(chunk) < self._content_length
             self.add_checksum(chunk)
             headers = self._request_headers
             if stream_eof and self._upload_length_deferred:
-                headers["upload-length"] = str(self._offset + len(chunk))
+                self.upload_length = self._offset + len(chunk)
+                headers["upload-length"] = str(self.upload_length)
             resp = requests.patch(
                 self._url,
                 data=chunk,
@@ -121,8 +139,12 @@ class AsyncTusRequest(BaseTusRequest):
         """
         Perform actual request.
         """
-        chunk = self.file.read(self._content_length)
+        chunk = self._read_chunk()
+        stream_eof = len(chunk) < self._content_length
         self.add_checksum(chunk)
+        if stream_eof and self._upload_length_deferred:
+            self.upload_length = self._offset + len(chunk)
+            self._request_headers["upload-length"] = str(self.upload_length)
         try:
             ssl_ctx = ssl.create_default_context()
             if (self.client_cert is not None):
@@ -141,6 +163,7 @@ class AsyncTusRequest(BaseTusRequest):
                         k.lower(): v for k, v in resp.headers.items()
                     }
                     self.response_content = await resp.content.read()
+                    self.stream_eof = stream_eof
         except aiohttp.ClientError as error:
             raise TusUploadFailed(error)
         except asyncio.TimeoutError as error:
