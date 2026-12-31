@@ -38,6 +38,8 @@ def server(silent, reads=True, delay=0):
             method = stream.readline().split(b" ")[0].decode()
             length = 0
             for line in iter(stream.readline, b"\r\n"):
+                if not line:
+                    return
                 if line.lower().startswith(b"content-length:"):
                     length = int(line.split(b":")[1])
             missing = length
