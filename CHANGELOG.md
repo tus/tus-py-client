@@ -1,3 +1,7 @@
+### 1.2.1 / 2026-12-31
+
+- Fix subclasses of `Uploader` that override the internal `_do_request()`, such as in version 2.1.0 of the Transloadit Python SDK. With 1.2.0, they sent the same chunk again and again.
+
 ### 1.2.0 / 2026-12-31
 
 - Add support for uploads whose length is not known in advance (`upload_length_deferred`) by @Deimvis in https://github.com/tus/tus-py-client/pull/96
