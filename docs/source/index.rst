@@ -84,6 +84,7 @@ Now you are ready to use the api.
 
     # Delete the upload from the server, whether it is finished or not.
     # The server must support the termination extension.
+    # This uploader cannot be used to upload anymore.
     uploader.terminate()
 
     # Use your own requests session, e.g. for custom adapters or hooks.

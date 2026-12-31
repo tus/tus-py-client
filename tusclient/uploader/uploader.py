@@ -91,18 +91,14 @@ class Uploader(BaseUploader):
             self.offset = 0
             self._offset_unknown = False
 
-        while (
-            self.stop_at is None
-            or self.offset < self.stop_at
-            # terminate() failed, so the upload may not exist anymore.
-            or self._offset_unknown
-        ):
+        while self.stop_at is None or (self.offset < self.stop_at):
             self.upload_chunk()
 
     def upload_chunk(self):
         """
         Upload chunk of file.
         """
+        self._check_not_terminated()
         self._retried = 0
 
         # Ensure that we have a URL, as this is behavior we allowed previously.
@@ -125,17 +121,20 @@ class Uploader(BaseUploader):
         """
         Delete the upload from the server, whether it is finished or not.
 
-        If this returns, the upload is gone, its URL is removed from the URL storage, and
-        `upload` starts a new upload. If this raises an error, the upload may still exist,
-        and you can call this again. Redirects are not followed. Failed requests are retried if `retries` is set.
+        If this returns, the upload is gone, and its URL is removed from the URL storage.
+        If this raises an error, the upload may still exist, and you can call this again.
+        Redirects are not followed. Failed requests are retried if `retries` is set.
+
+        This uploader cannot upload anymore after this is called, even if it fails. Create a
+        new one to upload the file again.
 
         The server must support the `termination` extension. Do not call this while the
         upload or another call of this is still running.
 
         :Raises:
             - TusCommunicationError: The server did not confirm that the upload is gone.
-            - ValueError: There is no upload URL, because no upload was created, its creation
-                failed, or it is already deleted.
+            - ValueError: There is no upload URL, because no upload was created, or its
+                creation failed.
         """
         retries = self.retries
         while True:
@@ -147,7 +146,7 @@ class Uploader(BaseUploader):
                     raise
             retries -= 1
             time.sleep(self.retry_delay)
-        self._forget_upload()
+        self._forget_url()
 
     @catch_requests_error
     def create_url(self):
@@ -247,18 +246,14 @@ class AsyncUploader(BaseUploader):
             self.offset = 0
             self._offset_unknown = False
 
-        while (
-            self.stop_at is None
-            or self.offset < self.stop_at
-            # terminate() failed, so the upload may not exist anymore.
-            or self._offset_unknown
-        ):
+        while self.stop_at is None or (self.offset < self.stop_at):
             await self.upload_chunk()
 
     async def upload_chunk(self):
         """
         Upload chunk of file.
         """
+        self._check_not_terminated()
         self._retried = 0
 
         # Ensure that we have a URL, as this is behavior we allowed previously.
@@ -281,8 +276,8 @@ class AsyncUploader(BaseUploader):
         """
         Delete the upload from the server, like `Uploader.terminate`.
 
-        If you cancel this, for example with a timeout, the request is still sent. Do not
-        continue the upload then, because it may be deleted later.
+        If you cancel this, for example with a timeout, the server may still delete the
+        upload later.
         """
         retries = self.retries
         while True:
@@ -297,7 +292,7 @@ class AsyncUploader(BaseUploader):
                     raise
             retries -= 1
             await asyncio.sleep(self.retry_delay)
-        self._forget_upload()
+        self._forget_url()
 
     async def create_url(self):
         """

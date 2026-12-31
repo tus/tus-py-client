@@ -1,6 +1,6 @@
 ### 1.5.0 / 2026-12-31
 
-- Add `terminate()` to `Uploader` and `AsyncUploader`, to delete an upload from a server that supports the termination extension. It only returns if the server confirms that the upload is gone, and removes the URL from the URL storage.
+- Add `terminate()` to `Uploader` and `AsyncUploader`, to delete an upload from a server that supports the termination extension. It only returns if the server confirms that the upload is gone, and removes the URL from the URL storage. To upload the file again, create a new uploader.
 
 ### 1.4.0 / 2026-12-31
 
