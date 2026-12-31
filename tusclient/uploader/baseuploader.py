@@ -10,7 +10,7 @@ import zlib
 
 import requests
 
-from tusclient.exceptions import TusCommunicationError
+from tusclient.exceptions import TusCommunicationError, TusUploadFailed
 from tusclient.request import TusRequest, catch_requests_error, parse_offset
 from tusclient.fingerprint import fingerprint, interface
 from tusclient.storage.interface import Storage
@@ -139,6 +139,9 @@ class BaseUploader:
 
     # The requests module has the same methods as a requests.Session.
     session = requests  # type: Any
+
+    # The URL of the last offset request, and the Upload-Length in its answer.
+    _known_length = (None, None)  # type: Tuple[Optional[str], Optional[int]]
 
     def __init__(
         self,
@@ -279,11 +282,9 @@ class BaseUploader:
             )
             raise TusCommunicationError(msg, resp.status_code, resp.content)
         length = resp.headers.get("upload-length", "")
-        if (
-            self.upload_length_deferred
-            and "upload-defer-length" not in resp.headers
-            and length.isdecimal()
-        ):
+        known = "upload-defer-length" not in resp.headers and length.isdecimal()
+        self._known_length = (self.url, int(length) if known else None)
+        if self.upload_length_deferred and known:
             # The server got the length from an interrupted request. It may
             # reject the length if we send it again.
             self._set_final_length(int(length))
@@ -392,6 +393,21 @@ class BaseUploader:
     def _limit_stop_at(self, stop_at: Optional[int]):
         if self.file_size is None:
             return stop_at or None
+        url, length = self._known_length
+        if (
+            self.url
+            and url == self.url
+            and length is not None
+            and length > self.file_size
+            and self.offset >= self.file_size
+        ):
+            # There is nothing left to send, but the upload is not complete.
+            raise TusUploadFailed(
+                "The upload is for a different file: it has {} bytes, of which the "
+                "server has {}, but the file has {} bytes".format(
+                    length, self.offset, self.file_size
+                )
+            )
         return min(stop_at or self.file_size, self.file_size)
 
     def get_request_length(self):
