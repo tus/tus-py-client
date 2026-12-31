@@ -5,12 +5,13 @@ import tempfile
 from base64 import b64encode
 from unittest import mock
 
+import requests
 import responses
 from responses import matchers
 from parametrize import parametrize
 import pytest
 
-from tusclient import exceptions
+from tusclient import client, exceptions
 from tusclient.storage import filestorage
 from tests import mixin
 
@@ -346,3 +347,71 @@ class UploaderTest(mixin.Mixin):
         uploader.upload()
         self.assertEqual(uploader.offset, 5)
         self.assertEqual(uploader.stop_at, 5)
+
+    @responses.activate
+    def test_custom_session(self):
+        responses.post(self.client.url, headers={"location": self.url})
+        responses.patch(self.url, headers={"upload-offset": "5"})
+        responses.head(self.url, headers={"upload-offset": "5"})
+        session = requests.Session()
+        session.headers["x-session"] = "yes"
+        session.verify = "ca.pem"
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"), session=session
+        )
+        uploader.upload()
+        uploader.get_offset()
+
+        self.assertEqual(
+            [
+                (c.request.method, c.request.headers.get("x-session"),
+                 c.request.req_kwargs["verify"])
+                for c in responses.calls
+            ],
+            [(method, "yes", "ca.pem") for method in ("POST", "PATCH", "HEAD")],
+        )
+
+    @responses.activate
+    def test_custom_ca_bundle_of_uploader(self):
+        responses.post(self.client.url, headers={"location": self.url})
+        responses.patch(self.url, headers={"upload-offset": "5"})
+        session = requests.Session()
+        session.verify = "session.pem"
+
+        uploader = self.client.uploader(
+            file_stream=io.BytesIO(b"hello"),
+            session=session,
+            verify_tls_cert="uploader.pem",
+        )
+        uploader.upload()
+
+        self.assertEqual(
+            [c.request.req_kwargs["verify"] for c in responses.calls],
+            ["uploader.pem", "uploader.pem"],
+        )
+
+    def test_credentials_in_server_url(self):
+        with_credentials = "https://user:p%40ss@example.com/files/a"
+        for server, location, expected in (
+            ("https://user:p%40ss@example.com/files/", "a", with_credentials),
+            (
+                "https://user:p%40ss@example.com/files/",
+                "https://example.com/files/a",
+                with_credentials,
+            ),
+            # Never send them to another host or without encryption.
+            (
+                "https://user:p%40ss@example.com/files/",
+                "https://other.example/files/a",
+                "https://other.example/files/a",
+            ),
+            (
+                "https://user:p%40ss@example.com/files/",
+                "http://example.com/files/a",
+                "http://example.com/files/a",
+            ),
+            ("https://example.com/files/", "a", "https://example.com/files/a"),
+        ):
+            uploader = client.TusClient(server).uploader(file_stream=io.BytesIO(b"a"))
+            self.assertEqual(uploader._get_upload_url(location), expected)

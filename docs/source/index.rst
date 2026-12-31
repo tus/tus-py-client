@@ -82,6 +82,10 @@ Now you are ready to use the api.
     # Continue uploading chunks till total chunks uploaded reaches 1000 bytes.
     uploader.upload(stop_at=1000)
 
+    # Use your own requests session, e.g. for custom adapters or hooks.
+    # This is not supported by async_uploader.
+    uploader = my_client.uploader('path/to/file.ext', session=requests.Session())
+
 If the upload url is known and the client headers are not required,
 uploaders can also be used standalone.
 

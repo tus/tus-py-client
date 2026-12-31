@@ -1,7 +1,6 @@
 from typing import Optional
 import time
 import asyncio
-from urllib.parse import urljoin
 
 import requests
 import aiohttp
@@ -39,6 +38,22 @@ def _verify_upload(request: TusRequest, old_offset: int):
 
 
 class Uploader(BaseUploader):
+    """
+    Synchronous uploader. Takes the arguments of BaseUploader and:
+
+    :Constructor Args:
+        - session (Optional[requests.Session]):
+            Session used for all requests, for example with custom adapters,
+            hooks or authentication. The uploader does not close it.
+            Its `verify` setting is used unless `verify_tls_cert` is False or
+            the path of a CA bundle.
+    """
+
+    def __init__(self, *args, session: Optional[requests.Session] = None, **kwargs):
+        if session is not None:
+            self.session = session
+        super().__init__(*args, **kwargs)
+
     def upload(self, stop_at: Optional[int] = None):
         """
         Perform file upload.
@@ -92,11 +107,14 @@ class Uploader(BaseUploader):
 
         Makes request to tus server to create a new upload url for the required file upload.
         """
-        resp = requests.post(
+        resp = self.session.post(
             self.client.url,
             headers=self.get_url_creation_headers(),
-            verify=self.verify_tls_cert,
+            verify=self._requests_verify,
             cert=self.client_cert,
+            # Also read the response if the session has stream=True. Otherwise,
+            # it could block the connection for the next request.
+            stream=False,
         )
         url = resp.headers.get("location")
         if url is None:
@@ -104,7 +122,7 @@ class Uploader(BaseUploader):
                 resp.status_code
             )
             raise TusCommunicationError(msg, resp.status_code, resp.content)
-        return urljoin(self.client.url, url)
+        return self._get_upload_url(url)
 
     def _do_request(self):
         self.request = TusRequest(self)
@@ -230,7 +248,7 @@ class AsyncUploader(BaseUploader):
                         raise TusCommunicationError(
                             msg, resp.status, await resp.content.read()
                         )
-                    return urljoin(self.client.url, url)
+                    return self._get_upload_url(url)
         except aiohttp.ClientError as error:
             raise TusCommunicationError(error)
         except asyncio.TimeoutError as error:
