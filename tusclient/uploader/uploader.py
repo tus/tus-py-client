@@ -158,7 +158,7 @@ class Uploader(BaseUploader):
         Makes request to tus server to create a new upload url for the required file upload.
         """
         resp = self.session.post(
-            self.client.url,
+            self._get_creation_url(),
             headers=self.get_url_creation_headers(),
             verify=self._requests_verify,
             cert=self.client_cert,
@@ -304,6 +304,7 @@ class AsyncUploader(BaseUploader):
 
         Makes request to tus server to create a new upload url for the required file upload.
         """
+        creation_url = self._get_creation_url()
         try:
             ssl_ctx = ssl.create_default_context()
             if (self.client_cert is not None):
@@ -316,7 +317,7 @@ class AsyncUploader(BaseUploader):
                 headers = self.get_url_creation_headers()
                 verify_tls_cert = None if self.verify_tls_cert else False
                 async with session.post(
-                    self.client.url, headers=headers, ssl=verify_tls_cert
+                    creation_url, headers=headers, ssl=verify_tls_cert
                 ) as resp:
                     url = resp.headers.get("location")
                     if url is None:
