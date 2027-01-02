@@ -47,6 +47,11 @@ class AsyncUploaderTest(unittest.TestCase):
             self.loop.run_until_complete(self.async_uploader.upload_chunk())
             self.assertEqual(self.async_uploader.offset, request_length)
     
+    def test_create_url_without_server_url(self):
+        uploader = client.TusClient(None).async_uploader('./LICENSE')
+        with self.assertRaisesRegex(exceptions.TusCommunicationError, "without the URL of the server"):
+            self.loop.run_until_complete(uploader.upload())
+
     def test_upload_chunk_with_creation(self):
         with aioresponses() as resps:
             resps.post(

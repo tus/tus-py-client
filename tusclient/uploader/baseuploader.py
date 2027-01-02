@@ -406,6 +406,14 @@ class BaseUploader:
             if stream is not self.file_stream:
                 stream.close()
 
+    def _get_creation_url(self):
+        url = self.client.url if self.client is not None else None
+        if not url:
+            raise TusCommunicationError(
+                "Cannot create an upload without the URL of the server, pass it to TusClient"
+            )
+        return url
+
     def _get_upload_url(self, location: str):
         """
         Return the absolute URL for the Location header of a new upload.

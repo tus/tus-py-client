@@ -67,6 +67,16 @@ class UploaderTest(mixin.Mixin):
         ]
         self.assertCountEqual(self.uploader.encode_metadata(), encoded_metadata)
 
+    def test_create_url_without_server_url(self):
+        for url in (None, ""):
+            uploader = client.TusClient(url).uploader("./LICENSE")
+            with self.assertRaisesRegex(exceptions.TusCommunicationError, "without the URL of the server"):
+                uploader.upload()
+        uploader = self.client.uploader("./LICENSE")
+        uploader.client = None
+        with self.assertRaisesRegex(exceptions.TusCommunicationError, "without the URL of the server"):
+            uploader.upload()
+
     @responses.activate
     def test_create_url_absolute(self):
         responses.add(responses.POST, self.client.url,
